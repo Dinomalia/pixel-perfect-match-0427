@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,8 @@ import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
+import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
+import { copyPath } from "@/components/planner/Shared";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
 import { CompletedTasksDialog } from "@/components/planner/CompletedTasksDialog";
@@ -64,6 +66,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [completedOpen, setCompletedOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
+  const [viewing, setViewing] = useState<Task | null>(null);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -179,7 +182,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                       <li key={t.id}>
                         <button
                           type="button"
-                          onClick={() => { setNotifyOpen(false); openEdit(t); }}
+                          onClick={() => { setNotifyOpen(false); setViewing(t); }}
                           className="flex w-full items-start justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-muted/50"
                         >
                           <div className="min-w-0 flex-1">
@@ -211,18 +214,32 @@ function App({ onLogout }: { onLogout?: () => void }) {
               ) : (
                 <ul className="max-h-44 divide-y divide-border overflow-y-auto">
                   {qualityCheckDocs.map((t) => (
-                    <li key={t.id}>
+                    <li key={t.id} className="flex items-center gap-1 pr-2 hover:bg-muted/50">
                       <button
                         type="button"
-                        onClick={() => { setNotifyOpen(false); openEdit(t); }}
-                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-muted/50"
+                        onClick={() => { setNotifyOpen(false); setViewing(t); }}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3.5 py-2 text-left transition"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-semibold">{t.title}</p>
                           <p className="truncate text-[11px] text-muted-foreground">{t.sandechCode ? `${t.sandechCode} · ` : ""}{t.projectCode}</p>
                         </div>
-                        <span className="shrink-0 text-[10px] font-medium text-primary">Verificar</span>
+                        <span className="shrink-0 text-[10px] font-medium text-primary">Abrir</span>
                       </button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                        disabled={!t.gedeUrl}
+                        title={t.gedeUrl ? "Copiar link GED" : "Sem link GED cadastrado"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (t.gedeUrl) copyPath(t.gedeUrl, "Link GED copiado!");
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />GED
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -349,6 +366,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
         {view === "trash" && <TrashView />}
       </main>
       <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} />
+      <TaskViewDialog task={viewing} onClose={() => setViewing(null)} onEdit={openEdit} />
       <AddPersonDialog open={addingPerson} onClose={() => setAddingPerson(false)} onAdded={setMe} />
       <StageManagerDialog open={stagesOpen} onClose={() => setStagesOpen(false)} />
       <ImportPlannerDialog open={importOpen} onClose={() => setImportOpen(false)} />
