@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, KanbanSquare, Lock } from "lucide-react";
+import { Eye, EyeOff, KanbanSquare, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,24 +36,36 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    const clean = password.trim();
+    if (!clean) {
+      setError("Informe a senha.");
+      return;
+    }
+    setLoading(true);
+    setError("");
     let ok = false;
     try {
-      ok = (await verifyPlannerPassword({ data: { password } })).ok;
-    } catch {
-      setError("Não foi possível verificar a senha.");
+      const res = await verifyPlannerPassword({ data: { password: clean } });
+      ok = Boolean(res?.ok);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Não foi possível verificar a senha. Tente novamente.");
+      setLoading(false);
       return;
     }
     if (ok) {
       try {
-        sessionStorage.setItem(AUTH_KEY, password);
+        sessionStorage.setItem(AUTH_KEY, clean);
       } catch {}
-      setError("");
+      setLoading(false);
       onSuccess();
       return;
     }
+    setLoading(false);
     setError("Senha incorreta. Tente novamente.");
   };
 
@@ -92,6 +104,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
                 }}
                 placeholder="Digite a senha"
                 autoFocus
+                disabled={loading}
                 className="pr-10"
               />
               <button
@@ -105,8 +118,8 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             </div>
             {error && <p className="text-xs font-medium text-destructive">{error}</p>}
           </div>
-          <Button type="submit" className="w-full">
-            Entrar
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Entrando...</> : "Entrar"}
           </Button>
         </form>
       </div>
