@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2 } from "lucide-react";
@@ -37,16 +37,28 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
+  const [showAllOpen, setShowAllOpen] = useState(true);
+  const carouselRef = useRef<HTMLDivElement>(null);
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
-  const open = mine.filter((t) => t.status !== "Aprovado");
+  const openMine = mine.filter((t) => t.status !== "Aprovado");
+  const openAll = tasks.filter((t) => t.status !== "Aprovado");
+  const open = showAllOpen ? openAll : openMine;
   const critical = open.filter((t) => t.priority === "Crítica" || t.status === "Retrabalho");
   const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d >= 0 && d <= 7; });
   const action = mine.filter((t) => t.status === "Elaboração" || t.status === "Retrabalho");
   const late = open.filter((t) => daysUntil(t.dueDate) < 0).length;
 
-  const queue = [...open].sort((a, b) => PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority) || a.dueDate.localeCompare(b.dueDate));
+  const queue = useMemo(() => {
+    return [...open].sort((a, b) => {
+      const da = a.dueDate || "9999-12-31";
+      const db = b.dueDate || "9999-12-31";
+      const byDate = da.localeCompare(db);
+      if (byDate !== 0) return byDate;
+      return PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
+    });
+  }, [open]);
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
   const today = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -141,15 +153,57 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         <Kpi label="Aguardando minha ação" value={action.length} icon={Inbox} />
       </div>
 
-      {/* Cards visíveis diretamente no painel */}
+      {/* Cards visíveis diretamente no painel com rolagem horizontal */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Meus documentos em aberto ({queue.length})</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {showAllOpen ? "Documentos em aberto" : "Meus documentos em aberto"} ({queue.length})
+          </h3>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowAllOpen(true)}
+                className={cn("rounded px-2.5 py-1 font-medium transition", showAllOpen ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                Todos ({openAll.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllOpen(false)}
+                className={cn("rounded px-2.5 py-1 font-medium transition", !showAllOpen ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                Meus ({openMine.length})
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                aria-label="Rolar para a esquerda"
+                onClick={() => carouselRef.current?.scrollBy({ left: -380, behavior: "smooth" })}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                aria-label="Rolar para a direita"
+                onClick={() => carouselRef.current?.scrollBy({ left: 380, behavior: "smooth" })}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
         </div>
         {queue.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-card">Tudo em dia!</div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div ref={carouselRef} className="kanban-scroll flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
             {queue.map((t) => {
               const st = getStatusStyle(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
@@ -159,7 +213,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   key={t.id}
                   onClick={() => setDetail(t)}
                   style={customBorder ? { borderLeftColor: customBorder } : undefined}
-                  className={cn("flex cursor-pointer flex-col gap-2.5 rounded-xl border border-border border-l-4 bg-card p-4 shadow-card transition hover:shadow-card-hover", st.border)}
+                  className={cn("flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-border border-l-4 bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]", st.border)}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
