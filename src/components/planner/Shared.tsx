@@ -1,6 +1,8 @@
-import { AlertTriangle, CalendarDays, ChevronDown, ExternalLink, FolderOpen } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronDown, ExternalLink, FolderOpen, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -40,6 +42,67 @@ export function Avatars({ ids, size = "sm" }: { ids: string[]; size?: "sm" | "md
         );
       })}
     </div>
+  );
+}
+
+export function AssigneePicker({ task }: { task: Task }) {
+  const { people, upsertTask } = useTasks();
+  const assigned = task.assignees.map((id) => personById(id)).filter((p) => !!p);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          title="Alterar responsáveis"
+          aria-label="Alterar responsáveis"
+          className="flex -space-x-2 rounded-full transition hover:opacity-85"
+        >
+          {assigned.length > 0 ? (
+            assigned.map((p) => (
+              <span
+                key={p!.id}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-card bg-primary text-[10px] font-semibold text-primary-foreground"
+              >
+                {initials(p!.name)}
+              </span>
+            ))
+          ) : (
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-dashed border-border bg-muted text-muted-foreground">
+              <UserPlus className="h-3.5 w-3.5" />
+            </span>
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-60 p-2" onClick={(e) => e.stopPropagation()}>
+        <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Responsáveis</p>
+        <div className="max-h-56 space-y-0.5 overflow-y-auto">
+          {people.map((p) => {
+            const checked = task.assignees.includes(p.id);
+            return (
+              <label
+                key={p.id}
+                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted/60"
+              >
+                <Checkbox
+                  checked={checked}
+                  onCheckedChange={(c) => {
+                    const next = c
+                      ? [...task.assignees, p.id]
+                      : task.assignees.filter((id) => id !== p.id);
+                    upsertTask({ ...task, assignees: next });
+                  }}
+                />
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground">
+                  {initials(p.name)}
+                </span>
+                <span className="truncate">{p.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

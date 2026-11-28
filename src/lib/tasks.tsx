@@ -105,6 +105,7 @@ export type RevisionSnapshot = {
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
+  completedAt?: string | undefined;
 };
 
 export type Task = {
@@ -164,6 +165,7 @@ export function snapshotOf(t: Task, archivedAt: string): RevisionSnapshot {
     qualityReworkNote: t.qualityReworkNote,
     checklist: t.checklist?.map((c) => ({ ...c })),
     showChecklistOnCard: t.showChecklistOnCard,
+    completedAt: t.completedAt,
   };
 }
 
@@ -188,6 +190,7 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
     qualityReworkNote: s.qualityReworkNote,
     checklist: s.checklist?.map((c) => ({ ...c })),
     showChecklistOnCard: s.showChecklistOnCard,
+    completedAt: s.completedAt,
   };
 }
 
@@ -654,6 +657,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           dueDate: i.dueDate,
           notes: i.note,
           checklist: [],
+          completedAt: undefined,
           history: [...(x.history ?? []), snap],
         };
       }));
