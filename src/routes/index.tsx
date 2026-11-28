@@ -24,6 +24,9 @@ import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
 import { TrashView, useUndoShortcut } from "@/components/planner/Trash";
 import { LoginScreen, clearAuthentication, isAuthenticated } from "@/components/planner/LoginScreen";
+import { SelectPersonScreen } from "@/components/planner/SelectPersonScreen";
+
+const ME_KEY = "projecthub-me-v1";
 
 function IndexPage() {
   const [authed, setAuthed] = useState(() => isAuthenticated());
@@ -31,7 +34,11 @@ function IndexPage() {
   return (
     <TasksProvider>
       <TooltipProvider delayDuration={200}>
-        <App onLogout={() => { clearAuthentication(); setAuthed(false); }} />
+        <App onLogout={() => {
+          clearAuthentication();
+          try { sessionStorage.removeItem(ME_KEY); } catch {}
+          setAuthed(false);
+        }} />
         <Toaster richColors />
       </TooltipProvider>
     </TasksProvider>
@@ -58,7 +65,14 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer } = useTasks();
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
-  const [me, setMe] = useState("p1");
+  const [selectedMe, setSelectedMe] = useState<string | null>(() => {
+    try { return typeof window !== "undefined" ? sessionStorage.getItem(ME_KEY) : null; } catch { return null; }
+  });
+  const setMe = (id: string) => {
+    setSelectedMe(id);
+    try { sessionStorage.setItem(ME_KEY, id); } catch {}
+  };
+  const me = selectedMe ?? (people[0]?.id ?? "p1");
   const [groupBy, setGroupBy] = useState<GroupBy>("person");
   const [open, setOpen] = useState(false);
   const [addingPerson, setAddingPerson] = useState(false);
@@ -127,6 +141,10 @@ function App({ onLogout }: { onLogout?: () => void }) {
       const pp = parentProjects.find((p) => p.id === ph.parentProjectId);
       return pp?.companyId === filters.company;
     });
+
+  if (!selectedMe) {
+    return <SelectPersonScreen onSelect={setMe} onLogout={onLogout} />;
+  }
 
   return (
     <div className="min-h-screen w-full bg-background">
