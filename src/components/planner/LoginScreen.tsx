@@ -11,7 +11,7 @@ const AUTH_KEY = "projecthub-auth-v2";
 export function isAuthenticated(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return !!sessionStorage.getItem(AUTH_KEY);
+    return !!localStorage.getItem(AUTH_KEY);
   } catch {
     return false;
   }
@@ -20,7 +20,7 @@ export function isAuthenticated(): boolean {
 export function getSessionPassword(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return sessionStorage.getItem(AUTH_KEY);
+    return localStorage.getItem(AUTH_KEY);
   } catch {
     return null;
   }
@@ -28,7 +28,7 @@ export function getSessionPassword(): string | null {
 
 export function clearAuthentication(): void {
   try {
-    sessionStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(AUTH_KEY);
   } catch {}
 }
 
@@ -60,7 +60,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
     }
     if (ok) {
       try {
-        sessionStorage.setItem(AUTH_KEY, clean);
+        localStorage.setItem(AUTH_KEY, clean);
       } catch {}
       setLoading(false);
       setAccepted(true);
