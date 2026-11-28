@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, KanbanSquare, Loader2, LogOut, UserPlus, Users } from "lucide-react";
+import { ArrowRight, KanbanSquare, Loader2, LogOut, Trash2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ export function SelectPersonScreen({
   onSelect: (personId: string) => void;
   onLogout?: (() => void) | undefined;
 }) {
-  const { people, addPerson, cloudSyncing } = useTasks();
+  const { people, addPerson, deletePerson, cloudSyncing } = useTasks();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
@@ -115,23 +115,45 @@ export function SelectPersonScreen({
           ) : (
             <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
               {people.map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => onSelect(p.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left transition hover:border-primary/50 hover:bg-accent"
+                  className="flex w-full items-center gap-2 rounded-lg border border-border bg-card pr-2 transition hover:border-primary/50 hover:bg-accent"
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                      {initials(p.name)}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{p.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{p.role}</p>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(p.id)}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 px-3.5 py-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                        {initials(p.name)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">{p.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{p.role}</p>
+                      </div>
                     </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                </button>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  </button>
+                  {people.length > 1 && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                      title={`Excluir ${p.name}`}
+                      aria-label={`Excluir ${p.name}`}
+                      onClick={() => {
+                        if (window.confirm(`Deseja excluir o colaborador "${p.name}"?`)) {
+                          deletePerson(p.id);
+                          toast.success(`${p.name} removido(a)`);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
               ))}
             </div>
           )}

@@ -399,6 +399,7 @@ type Ctx = {
   companyOf: (projectCode: string) => Company | undefined;
   people: Person[];
   addPerson: (name: string, role: string) => Person;
+  deletePerson: (id: string) => void;
   cloudSyncing: boolean;
 };
 
@@ -921,6 +922,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const p: Person = { id: `p${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name.trim(), role: role.trim(), email: "" };
       setPeople((ps) => (ps.some((x) => x.name.toLowerCase() === p.name.toLowerCase()) ? ps : [...ps, p]));
       return p;
+    },
+    deletePerson: (id) => {
+      setPeople((ps) => ps.filter((p) => p.id !== id));
+      setTasks((ts) => ts.map((t) => (t.assignees.includes(id) ? { ...t, assignees: t.assignees.filter((a) => a !== id) } : t)));
     },
   };
   undoRef.current = value._undoImpl;

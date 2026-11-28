@@ -62,7 +62,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
 
   if (!today) return <p className="py-8 text-sm text-muted-foreground">Carregando cronograma…</p>;
 
-  const live = filtered.filter((t) => !t.deletedAt && !t.completedAt && t.dueDate);
+  const live = filtered.filter((t) => !t.deletedAt && !t.completedAt && !t.isLatestCompleted && t.dueDate);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name;
 
   // Group by Project + Phase
@@ -352,7 +352,8 @@ export function PersonalTimeline({ me, onEdit }: { me: string; onEdit: (task: Ta
   const { tasks, stages } = useTasks();
   const today = useToday();
   const [detail, setDetail] = useState<Task | null>(null);
-  const deliveries = today ? personalDeliveries(tasks, me, today) : [];
+  const activeTasks = tasks.filter((t) => !t.deletedAt && !t.completedAt && !t.isLatestCompleted);
+  const deliveries = today ? personalDeliveries(activeTasks, me, today) : [];
   const weeks = [...new Set(deliveries.map((task) => dateKey(weekStart(parseISO(task.dueDate)))))];
   return (
     <section aria-label="Meu Cronograma de Entregas">
