@@ -128,14 +128,14 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{form.id ? "Editar documento" : "Novo documento"}</DialogTitle></DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label>1. Empresa / Cliente</Label>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Select value={companyId} onValueChange={(v) => { setCompanyId(v); setEditingCompany(false); set("projectCode", projects.find((p) => p.companyId === v)?.code ?? (v === NEW ? NEW : "")); set("phaseId", ""); }}>
-                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione" /></SelectTrigger>
                 <SelectContent>
                   {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                   <SelectItem value={NEW}>+ Nova empresa</SelectItem>
@@ -214,11 +214,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               </div>
             )}
           </div>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label>2. Projeto Mãe</Label>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Select value={companyId === NEW ? NEW : form.projectCode} onValueChange={(v) => { set("projectCode", v); set("phaseId", ""); setRenamingPhase(false); setEditingProject(false); }} disabled={companyId === NEW}>
-                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione" /></SelectTrigger>
                 <SelectContent>
                   {companyProjects.map((p) => <SelectItem key={p.code} value={p.code}>{p.code} · {p.name}</SelectItem>)}
                   <SelectItem value={NEW}>+ Novo projeto</SelectItem>
@@ -322,9 +322,9 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Select value={form.phaseId || NONE} onValueChange={(v) => { set("phaseId", v === NONE ? "" : v); setRenamingPhase(false); }} disabled={showNewProject}>
-                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione a fase" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione a fase" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE}>Sem fase definida</SelectItem>
                   {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
@@ -360,11 +360,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               <Input placeholder="Novo nome da fase" value={editingPhaseName} onChange={(e) => setEditingPhaseName(e.target.value)} maxLength={80} />
             )}
           </div>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label>3. Tipo de documento</Label>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Select value={form.docType} onValueChange={(v) => { set("docType", v); setEditingDocType(false); }}>
-                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione" /></SelectTrigger>
                 <SelectContent>
                   {docTypes.map((d) => <SelectItem key={d} value={d}>{d} — {docLabel(d)}</SelectItem>)}
                   <SelectItem value={NEW}>+ Tipo customizado</SelectItem>
