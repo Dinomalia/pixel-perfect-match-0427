@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bell, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
@@ -67,7 +67,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const [detail, setDetail] = useState<Task | null>(null);
 
   // Time tracking form state
@@ -224,22 +224,104 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     void copyPath([header, cols, ...lines, footer].join("\n"), "Resumo da semana copiado!");
   };
 
+  const myNewAssignments = useMemo(
+    () => assignmentNotifications.filter((n) => n.toPersonId === me && !n.read),
+    [assignmentNotifications, me],
+  );
+  const myOverdueDocs = useMemo(
+    () => openMine.filter(isOverdue),
+    [openMine],
+  );
+  const qualityDocs = useMemo(
+    () => tasks.filter((t) => !t.completedAt && t.status === "Qualidade"),
+    [tasks],
+  );
+
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-card">
-        <div className="flex min-w-0 items-center gap-4">
-          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{person ? initials(person.name) : "?"}</span>
-          <div className="min-w-0">
-            <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
-            <p className="text-xs italic text-primary/90">“{engQuote}”</p>
-            <p className="mt-1 text-sm text-muted-foreground">{person?.role} · <span className="capitalize">{today}</span></p>
-            <p className="mt-0.5 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo esta semana{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
+      <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{person ? initials(person.name) : "?"}</span>
+            <div className="min-w-0">
+              <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
+              <p className="text-xs italic text-primary/90">“{engQuote}”</p>
+              <p className="mt-1 text-sm text-muted-foreground">{person?.role} · <span className="capitalize">{today}</span></p>
+              <p className="mt-0.5 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo esta semana{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 font-mono text-lg font-bold text-primary">
+            <Clock className="h-4 w-4" />
+            <span>{clockStr}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 font-mono text-lg font-bold text-primary">
-          <Clock className="h-4 w-4" />
-          <span>{clockStr}</span>
-        </div>
+
+        {(myNewAssignments.length > 0 || myOverdueDocs.length > 0 || qualityDocs.length > 0) && (
+          <div className="flex flex-col gap-2 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <Bell className="h-3.5 w-3.5 text-primary" />Notificações para você
+              </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {myOverdueDocs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleKpi("soon")}
+                    className="rounded-full bg-destructive/10 px-2.5 py-0.5 font-semibold text-destructive hover:bg-destructive/20"
+                  >
+                    {myOverdueDocs.length} atrasado(s)
+                  </button>
+                )}
+                {qualityDocs.length > 0 && (
+                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
+                    {qualityDocs.length} em Qualidade (checar aprovação)
+                  </span>
+                )}
+                {myNewAssignments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => clearAssignmentNotifications(me)}
+                    className="text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    Limpar atribuições
+                  </button>
+                )}
+              </div>
+            </div>
+            {myNewAssignments.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {myNewAssignments.slice(0, 6).map((n) => {
+                  const target = tasks.find((t) => t.id === n.taskId);
+                  return (
+                    <div
+                      key={n.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markAssignmentRead(n.id);
+                          if (target) setDetail(target);
+                        }}
+                        className="text-left hover:underline"
+                      >
+                        <b className="text-primary">{n.fromPersonName.split(" ")[0]}</b> atribuiu <b>{n.taskTitle}</b> a você
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Dispensar notificação"
+                        onClick={() => markAssignmentRead(n.id)}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

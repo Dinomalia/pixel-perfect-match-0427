@@ -8,6 +8,7 @@ export type CloudPlannerPayload = {
   projectPhases?: unknown[];
   stages?: unknown[];
   availableSubtags?: string[];
+  assignmentNotifications?: unknown[];
   timeLogs?: unknown[];
   companies?: unknown[];
   revTrash?: unknown[];

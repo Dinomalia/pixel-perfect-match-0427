@@ -62,7 +62,7 @@ export const Route = createFileRoute("/")({
 type View = "home" | "kanban" | "dashboard" | "timeline" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
-  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer } = useTasks();
+  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
   const [selectedMe, setSelectedMe] = useState<string | null>(() => {
@@ -97,12 +97,13 @@ function App({ onLogout }: { onLogout?: () => void }) {
 
   const timerTask = activeTimer ? tasks.find((t) => t.id === activeTimer.taskId) : null;
   const currentPerson = people.find((p) => p.id === me);
+  const myNewAssignments = assignmentNotifications.filter((n) => n.toPersonId === me && !n.read);
   const myOverdue = tasks
     .filter((t) => t.assignees.includes(me) && isOverdue(t))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade");
   const completedCount = filtered.filter((t) => !!t.completedAt).length;
-  const totalAlerts = myOverdue.length + qualityCheckDocs.length;
+  const totalAlerts = myNewAssignments.length + myOverdue.length + qualityCheckDocs.length;
 
   useEffect(() => {
     const QUALITY_REMINDER_KEY = "projecthub-quality-6am-last";
@@ -190,7 +191,62 @@ function App({ onLogout }: { onLogout?: () => void }) {
               onInteractOutside={(e) => { if (viewing || open) e.preventDefault(); }}
               onFocusOutside={(e) => { if (viewing || open) e.preventDefault(); }}
             >
-              <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+              <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3.5 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Novas atribuições
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {myNewAssignments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => clearAssignmentNotifications(me)}
+                      className="text-[10px] font-medium text-primary hover:underline"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary">
+                    {myNewAssignments.length}
+                  </span>
+                </div>
+              </div>
+              {myNewAssignments.length === 0 ? (
+                <p className="p-3 text-center text-xs text-muted-foreground">Nenhuma nova atribuição.</p>
+              ) : (
+                <ul className="max-h-44 divide-y divide-border overflow-y-auto">
+                  {myNewAssignments.map((n) => {
+                    const targetTask = tasks.find((t) => t.id === n.taskId);
+                    return (
+                      <li key={n.id} className="flex items-center gap-1 pr-2 hover:bg-muted/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markAssignmentRead(n.id);
+                            if (targetTask) setViewing(targetTask);
+                          }}
+                          className="min-w-0 flex-1 px-3.5 py-2 text-left"
+                        >
+                          <p className="truncate text-xs font-semibold">{n.taskTitle}</p>
+                          <p className="truncate text-[11px] text-primary">
+                            {n.fromPersonName} atribuiu a você · {n.projectCode}
+                          </p>
+                        </button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6 shrink-0"
+                          aria-label="Marcar como lida"
+                          onClick={() => markAssignmentRead(n.id)}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="flex items-center justify-between border-y border-border px-3.5 py-2.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Atrasados · {currentPerson?.name.split(" ")[0] ?? "Colaborador"}
                 </p>

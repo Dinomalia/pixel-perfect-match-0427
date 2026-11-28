@@ -85,6 +85,17 @@ export type Project = { code: string; name: string; companyId: string; parentPro
 export type Person = { id: string; name: string; email: string; role: string };
 export type ChecklistItem = { id: string; text: string; done: boolean };
 export type TimeLog = { id: string; taskId: string; personId?: string | undefined; workDate: string; hours: number; notes?: string | undefined };
+export type AssignmentNotification = {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  projectCode: string;
+  toPersonId: string;
+  fromPersonId: string;
+  fromPersonName: string;
+  createdAt: string;
+  read?: boolean | undefined;
+};
 
 export type RevisionSnapshot = {
   rev: string;
@@ -340,6 +351,9 @@ type Ctx = {
   projectPhases: ProjectPhase[];
   stages: Stage[];
   timeLogs: TimeLog[];
+  assignmentNotifications: AssignmentNotification[];
+  markAssignmentRead: (id: string) => void;
+  clearAssignmentNotifications: (personId: string) => void;
   docTypes: string[];
   addDocType: (code: string, label: string) => void;
   filtered: Task[];
@@ -401,6 +415,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
   const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD", "Retrabalho"]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
+  const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
   const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
     try {
       const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TIMER_KEY) : null;
@@ -436,6 +451,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       stages: DEFAULT_STAGES,
       availableSubtags: ["HOLD", "Retrabalho"],
       timeLogs: [] as TimeLog[],
+      assignmentNotifications: [] as AssignmentNotification[],
       companies: SEED_COMPANIES,
       revTrash: [] as TrashRevision[],
       people: PEOPLE,
@@ -452,6 +468,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.stages) && d.stages.length > 0) { const normSt = normalizeStages(d.stages); setStages(normSt); initial.stages = normSt; }
         if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { const ensured = ensureCoreSubtags(d.availableSubtags); setAvailableSubtags(ensured); initial.availableSubtags = ensured; }
         if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
+        if (Array.isArray(d.assignmentNotifications)) { setAssignmentNotifications(d.assignmentNotifications); initial.assignmentNotifications = d.assignmentNotifications; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
         if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
         if (Array.isArray(d.people)) { setPeople(d.people); initial.people = d.people; }
@@ -469,6 +486,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
       if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
       if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
+      if (Array.isArray(data.assignmentNotifications)) setAssignmentNotifications(data.assignmentNotifications as AssignmentNotification[]);
       if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
       if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
       if (Array.isArray(data.people)) setPeople(data.people as Person[]);
@@ -518,7 +536,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, companies, revTrash, people, customDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes };
     localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
@@ -535,7 +553,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       pendingSave.current = false;
       clearTimeout(timer);
     };
-  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, companies, revTrash, people, customDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, loaded]);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -622,14 +640,39 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setActiveRevisions((a) => { const next = { ...a }; delete next[taskId]; return next; });
       setUndoStack((u) => [...u, { kind: "revision", ...entry }]);
     },
-    tasks, projects, parentProjects, projectPhases, stages, timeLogs, companies, docTypes, filtered, filters, companyOf, phaseOf,
+    tasks, projects, parentProjects, projectPhases, stages, timeLogs, assignmentNotifications,
+    markAssignmentRead: (id) => setAssignmentNotifications((ns) => ns.map((n) => (n.id === id ? { ...n, read: true } : n))),
+    clearAssignmentNotifications: (personId) => setAssignmentNotifications((ns) => ns.map((n) => (n.toPersonId === personId ? { ...n, read: true } : n))),
+    companies, docTypes, filtered, filters, companyOf, phaseOf,
     addDocType: (code, label) => {
       const c = code.trim().toUpperCase(); const l = label.trim();
       if (!c || !l || DEFAULT_DOC_TYPES.some((d) => d.code === c)) return;
       setCustomDocTypes((ds) => [...ds.filter((d) => d.code !== c), { code: c, label: l }]);
     },
     setFilters: (f) => setF((p) => ({ ...p, ...f })),
-    upsertTask: (task) => setTasks((ts) => (ts.some((x) => x.id === task.id) ? ts.map((x) => (x.id === task.id ? updateRevision(x, task) : x)) : [...ts, task])),
+    upsertTask: (task) => {
+      const prev = allTasks.find((x) => x.id === task.id);
+      const prevAssignees = prev?.assignees ?? [];
+      const added = task.assignees.filter((id) => !prevAssignees.includes(id));
+      if (added.length > 0) {
+        let actorId = "";
+        try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
+        const actorName = people.find((p) => p.id === actorId)?.name ?? "Colaborador";
+        const createdAt = new Date().toISOString();
+        const newNotifs: AssignmentNotification[] = added.map((toId) => ({
+          id: `an-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          taskId: task.id,
+          taskTitle: task.title,
+          projectCode: task.projectCode,
+          toPersonId: toId,
+          fromPersonId: actorId,
+          fromPersonName: actorName,
+          createdAt,
+        }));
+        setAssignmentNotifications((ns) => [...newNotifs, ...ns].slice(0, 150));
+      }
+      setTasks((ts) => (ts.some((x) => x.id === task.id) ? ts.map((x) => (x.id === task.id ? updateRevision(x, task) : x)) : [...ts, task]));
+    },
     upsertManyTasks: (incoming) => setTasks((ts) => {
       const next = [...ts];
       for (const item of incoming) {
