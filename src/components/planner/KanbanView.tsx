@@ -13,6 +13,8 @@ import { NewRevisionDialog, RevisionSelect, confirmDeleteRevision } from "./Revi
 export type GroupBy = "status" | "person" | "project";
 type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; items: Task[] };
 
+const UNASSIGNED = "__unassigned__";
+
 export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onEdit, onNew }: { groupBy: GroupBy; me?: string; hideRevisionLayers?: boolean; showCompleted?: boolean; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
   const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const isCardDone = (t: Task) => t.isLatestCompleted ?? Boolean(t.completedAt);
@@ -39,7 +41,13 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
       };
     });
   } else if (groupBy === "person") {
-    cols = people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) }));
+    const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => t.assignees.length === 0));
+    cols = [
+      ...(unassignedItems.length > 0
+        ? [{ key: UNASSIGNED, title: "Desalocados", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems }]
+        : []),
+      ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
+    ];
   } else {
     const codes = [...new Set(visibleTasks.map((t) => t.projectCode))];
     cols = projects.filter((p) => codes.includes(p.code)).map((p) => ({ key: p.code, title: p.code, sub: `${companyOf(p.code)?.name ?? ""} · ${p.name}`, items: sortActiveFirst(visibleTasks.filter((t) => t.projectCode === p.code)) }));
@@ -50,6 +58,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
     if (!t) return;
     if (groupBy === "status") moveTask(id, key as Status);
     else if (groupBy === "project") upsertTask({ ...t, projectCode: key });
+    else if (key === UNASSIGNED) upsertTask({ ...t, assignees: [] });
     else if (!t.assignees.includes(key)) upsertTask({ ...t, assignees: [key] });
   };
 
