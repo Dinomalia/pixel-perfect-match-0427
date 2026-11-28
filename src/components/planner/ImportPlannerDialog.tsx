@@ -583,37 +583,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
-              <Label>Empresa padrão (fallback)</Label>
-              <Select value={targetCompanyId} onValueChange={(v) => { setTargetCompanyId(v); setTargetProjectCode(""); setTargetPhaseId("none"); }}>
-                <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-                <SelectContent>{companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Projeto padrão (fallback)</Label>
-              <Select value={targetProjectCode} onValueChange={(v) => { setTargetProjectCode(v); setTargetPhaseId("none"); }}>
-                <SelectTrigger><SelectValue placeholder="Projeto" /></SelectTrigger>
-                <SelectContent>{availableProjects.map((p) => <SelectItem key={p.id} value={p.code}>{p.code} · {p.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Fase (opcional)</Label>
-              <Select value={targetPhaseId} onValueChange={setTargetPhaseId}>
-                <SelectTrigger><SelectValue placeholder="Sem fase" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Sem fase específica</SelectItem>
-                  {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
               <Checkbox checked={autoFromCategory} onCheckedChange={(c) => setAutoFromCategory(Boolean(c))} />
-              Criar/vincular Empresa e Projeto pela coluna Categoria
+              Criar/vincular Empresa e Projeto automaticamente pela planilha
             </label>
             <label className="flex items-center gap-2">
               <Checkbox checked={updateDuplicates} onCheckedChange={(c) => setUpdateDuplicates(Boolean(c))} />
@@ -624,6 +597,45 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
               Criar etapas novas automaticamente
             </label>
           </div>
+
+          {autoFromCategory ? (
+            rows.length > 0 && (
+              <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                Cada documento será vinculado ao seu respectivo projeto da planilha (
+                <b className="text-foreground">
+                  {new Set(rows.map((r) => r.inferredProjectCode).filter(Boolean)).size} projeto(s)
+                </b>{" "}
+                detectado(s) automaticamente).
+              </p>
+            )
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label>Empresa padrão</Label>
+                <Select value={targetCompanyId} onValueChange={(v) => { setTargetCompanyId(v); setTargetProjectCode(""); setTargetPhaseId("none"); }}>
+                  <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
+                  <SelectContent>{companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Projeto padrão</Label>
+                <Select value={targetProjectCode} onValueChange={(v) => { setTargetProjectCode(v); setTargetPhaseId("none"); }}>
+                  <SelectTrigger><SelectValue placeholder="Projeto" /></SelectTrigger>
+                  <SelectContent>{availableProjects.map((p) => <SelectItem key={p.id} value={p.code}>{p.code} · {p.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Fase (opcional)</Label>
+                <Select value={targetPhaseId} onValueChange={setTargetPhaseId}>
+                  <SelectTrigger><SelectValue placeholder="Sem fase" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Sem fase específica</SelectItem>
+                    {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
 
           {rows.length > 0 && (
             <div className="max-h-72 overflow-auto rounded-lg border border-border">
