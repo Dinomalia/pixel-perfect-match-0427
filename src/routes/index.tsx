@@ -101,12 +101,12 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const myOverdue = tasks
     .filter((t) => t.assignees.includes(me) && isOverdue(t))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade");
+  const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade" && t.assignees.includes(me));
   const completedCount = filtered.filter((t) => !!t.completedAt).length;
   const totalAlerts = myNewAssignments.length + myOverdue.length + qualityCheckDocs.length;
 
   useEffect(() => {
-    const QUALITY_REMINDER_KEY = "projecthub-quality-6am-last";
+    const QUALITY_REMINDER_KEY = `projecthub-quality-6am-last-${me}`;
     const checkAndNotify = () => {
       if (qualityCheckDocs.length === 0) return;
       const now = new Date();
@@ -127,7 +127,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
     const delay = next6am.getTime() - now.getTime();
     const timer = window.setTimeout(checkAndNotify, delay);
     return () => window.clearTimeout(timer);
-  }, [qualityCheckDocs.length]);
+  }, [qualityCheckDocs.length, me]);
   const elapsedSec = activeTimer ? Math.max(0, Math.floor((nowMs - activeTimer.startedAt) / 1000)) : 0;
   const fmtElapsed = `${String(Math.floor(elapsedSec / 3600)).padStart(2, "0")}:${String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 

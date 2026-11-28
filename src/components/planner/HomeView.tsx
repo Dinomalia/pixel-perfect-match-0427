@@ -233,8 +233,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     [openMine],
   );
   const qualityDocs = useMemo(
-    () => tasks.filter((t) => !t.completedAt && t.status === "Qualidade"),
-    [tasks],
+    () => tasks.filter((t) => !t.completedAt && t.status === "Qualidade" && t.assignees.includes(me)),
+    [tasks, me],
   );
 
   return (
