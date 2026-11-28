@@ -293,7 +293,9 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         if (!titleRaw) continue;
         const empresaRaw = get(cells, "Empresa", "Cliente", "Company");
         const projetoRaw = get(cells, "Projeto", "Project");
-        const tipoRaw = get(cells, "Tipo", "Disciplina", "DocType") || "Card Padrão";
+        const tipoFull = get(cells, "Tipo", "Disciplina", "DocType");
+        const tipoParts = tipoFull.split(/\s*[—-]\s*/);
+        const tipoRaw = (tipoParts[0]?.trim() || "Card Padrão");
         const revisaoRaw = get(cells, "Revisão", "Rev", "Revision") || undefined;
         const statusRaw = get(cells, "Status", "Etapa");
         const priorityRaw = get(cells, "Prioridade", "Priority");
