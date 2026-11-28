@@ -25,6 +25,16 @@ const schema = z.object({
 const NEW = "__new__";
 const NONE = "__none__";
 
+function parseProjectInput(raw: string): { code: string; name: string } {
+  const clean = raw.trim();
+  if (!clean) return { code: "", name: "" };
+  const sep = clean.match(/^([^\s·—-]+(?:-[^\s·—-]+)*)\s*[·—-]\s+(.+)$/) ?? clean.match(/^([A-Za-z0-9_-]{2,20})\s+(.+)$/);
+  if (sep) {
+    return { code: sep[1]!.trim().toUpperCase(), name: sep[2]!.trim() };
+  }
+  return { code: clean.toUpperCase(), name: clean };
+}
+
 export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
   const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
@@ -79,9 +89,9 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
     if (!cid) { toast.error("Selecione a empresa"); return; }
     let code = form.projectCode;
     if (code === NEW || cid !== companyId) {
-      const c = newCode.trim().toUpperCase(); const n = newName.trim();
-      if (!c || !n || c.length > 30 || n.length > 100) { toast.error("Informe código e nome do novo projeto"); return; }
-      addProject({ code: c, name: n, companyId: cid }); code = c;
+      const parsed = parseProjectInput(newCode);
+      if (!parsed.code || parsed.code.length > 40 || parsed.name.length > 120) { toast.error("Informe o projeto"); return; }
+      addProject({ code: parsed.code, name: parsed.name, companyId: cid }); code = parsed.code;
     }
     if (!code) { toast.error("Selecione o projeto"); return; }
 
@@ -225,8 +235,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
                     aria-label="Editar projeto"
                     onClick={() => {
                       const cur = projects.find((p) => p.code === form.projectCode);
-                      setEditProjCode(cur?.code ?? form.projectCode);
-                      setEditProjName(cur?.name ?? "");
+                      setEditProjCode(cur ? (cur.code.toUpperCase() === cur.name.toUpperCase() ? cur.code : `${cur.code} - ${cur.name}`) : form.projectCode);
                       setEditingProject((v) => !v);
                     }}
                   >
@@ -258,20 +267,13 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               )}
             </div>
             {editingProject && form.projectCode && form.projectCode !== NEW && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/30 p-2">
+              <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/30 p-2">
                 <Input
-                  className="h-8 w-28 text-xs uppercase"
-                  placeholder="Código"
+                  className="h-8 flex-1 text-xs"
+                  placeholder="Ex.: PRJ-1600 - Nome do projeto"
                   value={editProjCode}
                   onChange={(e) => setEditProjCode(e.target.value)}
-                  maxLength={30}
-                />
-                <Input
-                  className="h-8 min-w-[140px] flex-1 text-xs"
-                  placeholder="Nome do projeto"
-                  value={editProjName}
-                  onChange={(e) => setEditProjName(e.target.value)}
-                  maxLength={100}
+                  maxLength={120}
                 />
                 <Button
                   type="button"
@@ -280,11 +282,10 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
                   className="h-8 w-8 text-emerald-600"
                   aria-label="Salvar projeto"
                   onClick={() => {
-                    const c = editProjCode.trim().toUpperCase();
-                    const n = editProjName.trim();
-                    if (!c || !n) { toast.error("Informe código e nome do projeto"); return; }
-                    updateProject(form.projectCode, c, n);
-                    set("projectCode", c);
+                    const parsed = parseProjectInput(editProjCode);
+                    if (!parsed.code) { toast.error("Informe o projeto"); return; }
+                    updateProject(form.projectCode, parsed.code, parsed.name);
+                    set("projectCode", parsed.code);
                     setEditingProject(false);
                     toast.success("Projeto atualizado!");
                   }}
@@ -299,10 +300,10 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
           </div>
           {companyId === NEW && <div className="sm:col-span-2 space-y-1.5"><Label>Nome da nova empresa</Label><Input value={newCompany} onChange={(e) => setNewCompany(e.target.value)} maxLength={80} /></div>}
           {showNewProject && (
-            <>
-              <div className="space-y-1.5"><Label>Código do projeto</Label><Input placeholder="PRJ-1600" value={newCode} onChange={(e) => setNewCode(e.target.value)} maxLength={30} /></div>
-              <div className="space-y-1.5"><Label>Nome do projeto</Label><Input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={100} /></div>
-            </>
+            <div className="sm:col-span-2 space-y-1.5">
+              <Label>Projeto (código e nome juntos)</Label>
+              <Input placeholder="Ex.: PRJ-1600 - Adequação de Compressores" value={newCode} onChange={(e) => setNewCode(e.target.value)} maxLength={120} />
+            </div>
           )}
           <div className="sm:col-span-2 space-y-1.5">
             <div className="flex items-center justify-between">
