@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LayoutList, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,6 @@ import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
-import { TableView } from "@/components/planner/TableView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
@@ -49,7 +48,7 @@ export const Route = createFileRoute("/")({
   component: IndexPage,
 });
 
-type View = "home" | "kanban" | "dashboard" | "table" | "timeline" | "trash";
+type View = "home" | "kanban" | "dashboard" | "timeline" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer } = useTasks();
@@ -101,7 +100,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <TabsTrigger value="home" className="nav-tab"><Home className="mr-1.5 h-4 w-4" />Meu Painel</TabsTrigger>
               <TabsTrigger value="kanban" className="nav-tab"><KanbanSquare className="mr-1.5 h-4 w-4" />Kanban</TabsTrigger>
               <TabsTrigger value="dashboard" className="nav-tab"><BarChart3 className="mr-1.5 h-4 w-4" />Dashboard</TabsTrigger>
-              <TabsTrigger value="table" className="nav-tab"><LayoutList className="mr-1.5 h-4 w-4" />Tabela</TabsTrigger>
               <TabsTrigger value="timeline" className="nav-tab"><CalendarDays className="mr-1.5 h-4 w-4" />Cronograma</TabsTrigger>
               <TabsTrigger value="trash" className="nav-tab"><Trash2 className="mr-1.5 h-4 w-4" />Lixeira{trash.length > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{trash.length}</span>}</TabsTrigger>
             </TabsList>
@@ -223,7 +221,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
           </div>
         )}
         {view === "dashboard" && <DashboardView />}
-        {view === "table" && <TableView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
         {view === "trash" && <TrashView />}
       </main>
