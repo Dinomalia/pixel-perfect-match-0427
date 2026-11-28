@@ -72,7 +72,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
     setSelectedMe(id);
     try { sessionStorage.setItem(ME_KEY, id); } catch {}
   };
-  const me = selectedMe ?? (people[0]?.id ?? "p1");
+  const me = selectedMe && people.some((p) => p.id === selectedMe) ? selectedMe : (people[0]?.id ?? "p1");
   const [groupBy, setGroupBy] = useState<GroupBy>("person");
   const [open, setOpen] = useState(false);
   const [addingPerson, setAddingPerson] = useState(false);
@@ -166,7 +166,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
           </Tabs>
           <Select value={me} onValueChange={(v) => v === "__add" ? setAddingPerson(true) : setMe(v)}>
             <SelectTrigger className="ml-auto w-44 border-navy-foreground/20 bg-navy-foreground/10 text-navy-foreground" aria-label="Usuário atual"><SelectValue /></SelectTrigger>
-            <SelectContent>{people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}<SelectSeparator /><SelectItem value="__add" className="text-primary"><span className="inline-flex items-center gap-1.5"><UserPlus className="h-3.5 w-3.5" />Adicionar colaborador</span></SelectItem></SelectContent>
+            <SelectContent>{people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}<SelectSeparator /><SelectItem value="__add" className="text-primary"><span className="inline-flex items-center gap-1.5"><UserPlus className="h-3.5 w-3.5" />Gerenciar / Excluir colaboradores</span></SelectItem></SelectContent>
           </Select>
           <Popover open={notifyOpen} onOpenChange={(o) => { if (!o && (viewing || open)) return; setNotifyOpen(o); }}>
             <PopoverTrigger asChild>
