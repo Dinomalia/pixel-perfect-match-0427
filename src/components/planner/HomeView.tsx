@@ -295,7 +295,12 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   return (
                     <div
                       key={n.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs"
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs",
+                        n.action === "removed"
+                          ? "border-status-rework/40 bg-status-rework/10"
+                          : "border-primary/30 bg-primary/5",
+                      )}
                     >
                       <button
                         type="button"
@@ -305,7 +310,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         }}
                         className="text-left hover:underline"
                       >
-                        <b className="text-primary">{n.fromPersonName.split(" ")[0]}</b> atribuiu <b>{n.taskTitle}</b> a você
+                        <b className={n.action === "removed" ? "text-status-rework" : "text-primary"}>{n.fromPersonName.split(" ")[0]}</b>{" "}
+                        {n.action === "removed" ? "retirou" : "atribuiu"} <b>{n.taskTitle}</b> {n.action === "removed" ? "de você" : "a você"}
                       </button>
                       <button
                         type="button"

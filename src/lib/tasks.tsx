@@ -93,6 +93,7 @@ export type AssignmentNotification = {
   toPersonId: string;
   fromPersonId: string;
   fromPersonName: string;
+  action?: "assigned" | "removed" | undefined;
   createdAt: string;
   read?: boolean | undefined;
 };
@@ -654,21 +655,36 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const prev = allTasks.find((x) => x.id === task.id);
       const prevAssignees = prev?.assignees ?? [];
       const added = task.assignees.filter((id) => !prevAssignees.includes(id));
-      if (added.length > 0) {
+      const removed = prev ? prevAssignees.filter((id) => !task.assignees.includes(id)) : [];
+      if (added.length > 0 || removed.length > 0) {
         let actorId = "";
         try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
         const actorName = people.find((p) => p.id === actorId)?.name ?? "Colaborador";
         const createdAt = new Date().toISOString();
-        const newNotifs: AssignmentNotification[] = added.map((toId) => ({
-          id: `an-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          taskId: task.id,
-          taskTitle: task.title,
-          projectCode: task.projectCode,
-          toPersonId: toId,
-          fromPersonId: actorId,
-          fromPersonName: actorName,
-          createdAt,
-        }));
+        const newNotifs: AssignmentNotification[] = [
+          ...added.map((toId) => ({
+            id: `an-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            taskId: task.id,
+            taskTitle: task.title,
+            projectCode: task.projectCode,
+            toPersonId: toId,
+            fromPersonId: actorId,
+            fromPersonName: actorName,
+            action: "assigned" as const,
+            createdAt,
+          })),
+          ...removed.map((toId) => ({
+            id: `an-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            taskId: task.id,
+            taskTitle: task.title,
+            projectCode: task.projectCode,
+            toPersonId: toId,
+            fromPersonId: actorId,
+            fromPersonName: actorName,
+            action: "removed" as const,
+            createdAt,
+          })),
+        ];
         setAssignmentNotifications((ns) => [...newNotifs, ...ns].slice(0, 150));
       }
       setTasks((ts) => (ts.some((x) => x.id === task.id) ? ts.map((x) => (x.id === task.id ? updateRevision(x, task) : x)) : [...ts, task]));

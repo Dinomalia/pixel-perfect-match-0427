@@ -193,7 +193,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             >
               <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3.5 py-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Novas atribuições
+                  Atribuições e alterações
                 </p>
                 <div className="flex items-center gap-1.5">
                   {myNewAssignments.length > 0 && (
@@ -227,8 +227,8 @@ function App({ onLogout }: { onLogout?: () => void }) {
                           className="min-w-0 flex-1 px-3.5 py-2 text-left"
                         >
                           <p className="truncate text-xs font-semibold">{n.taskTitle}</p>
-                          <p className="truncate text-[11px] text-primary">
-                            {n.fromPersonName} atribuiu a você · {n.projectCode}
+                          <p className={cn("truncate text-[11px]", n.action === "removed" ? "text-status-rework" : "text-primary")}>
+                            {n.fromPersonName} {n.action === "removed" ? "retirou de você" : "atribuiu a você"} · {n.projectCode}
                           </p>
                         </button>
                         <Button
