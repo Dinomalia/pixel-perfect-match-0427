@@ -36,7 +36,7 @@ function parseProjectInput(raw: string): { code: string; name: string } {
 }
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
-  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addParentProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
     dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
@@ -64,7 +64,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   useEffect(() => {
     if (!open) return;
     const f = task ? { ...task } : blank();
-    const cid = task ? companyOf(task.projectCode)?.id ?? "" : filters.company !== "all" ? filters.company : companies[0]?.id ?? "";
+    const cid = task ? companyOf(task.projectCode)?.id ?? companies[0]?.id ?? "" : filters.company !== "all" ? filters.company : companies[0]?.id ?? "";
     if (!task) {
       const proj = filters.project !== "all" ? filters.project : projects.find((p) => p.companyId === cid)?.code ?? "";
       f.projectCode = proj;
@@ -88,18 +88,21 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
     }
     if (!cid) { toast.error("Selecione a empresa"); return; }
     let code = form.projectCode;
+    let createdParentId: string | undefined;
     if (code === NEW || cid !== companyId) {
       const parsed = parseProjectInput(newCode);
       if (!parsed.code || parsed.code.length > 40 || parsed.name.length > 120) { toast.error("Informe o projeto"); return; }
-      addProject({ code: parsed.code, name: parsed.name, companyId: cid }); code = parsed.code;
+      createdParentId = addParentProject({ code: parsed.code, name: parsed.name, companyId: cid }).id;
+      addProject({ code: parsed.code, name: parsed.name, companyId: cid });
+      code = parsed.code;
     }
     if (!code) { toast.error("Selecione o projeto"); return; }
 
     let phaseId = form.phaseId && form.phaseId !== NONE ? form.phaseId : undefined;
     if (form.phaseId === NEW) {
-      const pp = parentProjects.find((x) => x.code === code);
+      const targetParentId = createdParentId ?? parentProjects.find((x) => x.code === code)?.id;
       const pn = newPhaseName.trim() || `Fase ${availablePhases.length + 1}`;
-      if (pp) phaseId = addPhase(pp.id, pn).id;
+      if (targetParentId) phaseId = addPhase(targetParentId, pn).id;
     } else if (renamingPhase && phaseId && editingPhaseName.trim()) {
       renamePhase(phaseId, editingPhaseName.trim());
     }
@@ -323,7 +326,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               )}
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
-              <Select value={form.phaseId || NONE} onValueChange={(v) => { set("phaseId", v === NONE ? "" : v); setRenamingPhase(false); }} disabled={showNewProject}>
+              <Select value={form.phaseId || NONE} onValueChange={(v) => { set("phaseId", v === NONE ? "" : v); setRenamingPhase(false); }}>
                 <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione a fase" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE}>Sem fase definida</SelectItem>
