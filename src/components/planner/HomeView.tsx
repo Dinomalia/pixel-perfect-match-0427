@@ -12,15 +12,42 @@ import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, personB
 import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
-function Kpi({ label, value, icon: Icon, alert }: { label: string; value: number; icon: typeof ListTodo; alert?: boolean }) {
+function Kpi({
+  label,
+  value,
+  sub,
+  icon: Icon,
+  alert,
+  active,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  sub?: string | undefined;
+  icon: typeof ListTodo;
+  alert?: boolean;
+  active?: boolean;
+  onClick?: () => void;
+}) {
   return (
-    <div className={cn("rounded-xl border border-border bg-card p-5 shadow-card", alert && value > 0 && "border-status-rework/50 bg-status-rework/5")}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "w-full rounded-xl border border-border bg-card p-5 text-left shadow-card transition hover:shadow-card-hover",
+        alert && value > 0 && "border-status-rework/50 bg-status-rework/5",
+        active && "ring-2 ring-primary border-primary",
+      )}
+    >
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
         <Icon className={cn("h-5 w-5 text-primary", alert && value > 0 && "text-status-rework")} />
       </div>
-      <p className={cn("mt-2 text-3xl font-bold tracking-tight", alert && value > 0 && "text-status-rework")}>{value}</p>
-    </div>
+      <div className="mt-2 flex items-baseline justify-between gap-2">
+        <p className={cn("text-3xl font-bold tracking-tight", alert && value > 0 && "text-status-rework")}>{value}</p>
+        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+      </div>
+    </button>
   );
 }
 
@@ -39,30 +66,47 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [showAllOpen, setShowAllOpen] = useState(true);
+  const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "critical" | "soon" | "action">("all");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editHours, setEditHours] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  const hasRework = (t: Task) =>
+    Boolean(t.qualityRework || t.status === "Retrabalho" || t.subtags?.some((s) => s.toLowerCase() === "retrabalho"));
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
   const openMine = mine.filter((t) => !t.completedAt && t.status !== "Aprovado");
   const openAll = tasks.filter((t) => !t.completedAt && t.status !== "Aprovado");
   const open = showAllOpen ? openAll : openMine;
-  const critical = open.filter((t) => t.priority === "Crítica" || t.status === "Retrabalho");
-  const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d >= 0 && d <= 7; });
-  const action = mine.filter((t) => t.status === "Elaboração" || t.status === "Retrabalho");
+  const critical = open.filter((t) => t.priority === "Crítica" || hasRework(t));
+  const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d <= 7; });
+  const action = openMine.filter((t) => t.status === "Elaboração" || t.status === "Verificação" || hasRework(t));
   const late = open.filter((t) => daysUntil(t.dueDate) < 0).length;
 
+  const visibleDocs = useMemo(() => {
+    if (kpiFilter === "mine") return openMine;
+    if (kpiFilter === "critical") return critical;
+    if (kpiFilter === "soon") return soon;
+    if (kpiFilter === "action") return action;
+    return open;
+  }, [kpiFilter, open, openMine, critical, soon, action]);
+
   const queue = useMemo(() => {
-    return [...open].sort((a, b) => {
+    return [...visibleDocs].sort((a, b) => {
       const da = a.dueDate || "9999-12-31";
       const db = b.dueDate || "9999-12-31";
       const byDate = da.localeCompare(db);
       if (byDate !== 0) return byDate;
       return PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
     });
-  }, [open]);
+  }, [visibleDocs]);
+
+  const toggleKpi = (target: "mine" | "critical" | "soon" | "action") => {
+    setKpiFilter((cur) => (cur === target ? "all" : target));
+    carouselRef.current?.scrollTo({ left: 0, behavior: "smooth" });
+  };
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
   const today = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -152,18 +196,60 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Atribuídas a mim" value={mine.length} icon={ListTodo} />
-        <Kpi label="Críticas / Em retrabalho" value={critical.length} icon={AlertTriangle} alert />
-        <Kpi label="Vencem em 7 dias" value={soon.length} icon={CalendarClock} />
-        <Kpi label="Aguardando minha ação" value={action.length} icon={Inbox} />
+        <Kpi
+          label="Atribuídas a mim"
+          value={openMine.length}
+          sub={`${mine.length} no total · filtrar`}
+          icon={ListTodo}
+          active={kpiFilter === "mine"}
+          onClick={() => toggleKpi("mine")}
+        />
+        <Kpi
+          label="Críticas / Retrabalho"
+          value={critical.length}
+          sub={critical.length > 0 ? "Prioridade alta · filtrar" : "Nenhuma crítica"}
+          icon={AlertTriangle}
+          alert
+          active={kpiFilter === "critical"}
+          onClick={() => toggleKpi("critical")}
+        />
+        <Kpi
+          label="Prazo ≤ 7 dias / Atraso"
+          value={soon.length}
+          sub={late > 0 ? `${late} atrasado(s) · filtrar` : "Em dia · filtrar"}
+          icon={CalendarClock}
+          alert={late > 0}
+          active={kpiFilter === "soon"}
+          onClick={() => toggleKpi("soon")}
+        />
+        <Kpi
+          label="Aguardando minha ação"
+          value={action.length}
+          sub="Elab. / Verif. · filtrar"
+          icon={Inbox}
+          active={kpiFilter === "action"}
+          onClick={() => toggleKpi("action")}
+        />
       </div>
 
       {/* Cards visíveis diretamente no painel com rolagem horizontal */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {showAllOpen ? "Documentos em aberto" : "Meus documentos em aberto"} ({queue.length})
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              {showAllOpen ? "Documentos em aberto" : "Meus documentos em aberto"} ({queue.length})
+            </h3>
+            {kpiFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setKpiFilter("all")}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/20"
+              >
+                Filtro: {kpiFilter === "mine" ? "Atribuídas a mim" : kpiFilter === "critical" ? "Críticas / Retrabalho" : kpiFilter === "soon" ? "Prazo ≤ 7d" : "Minha ação"}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
               <button
