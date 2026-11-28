@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
-import { loadCloudState, saveCloudState } from "./cloudStorage";
+import { loadCloudState, saveCloudState, type CloudPlannerPayload } from "./cloudStorage";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -397,6 +397,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const cloudReady = useRef(false);
   const skipNextCloudSave = useRef(false);
+  const pendingSave = useRef(false);
+  const lastCloudJson = useRef("");
   const [filters, setF] = useState<Filters>({ search: "", company: "all", project: "all", phase: "all", person: "all", docType: "all" });
 
   useEffect(() => {
@@ -432,29 +434,60 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     } catch {}
     setLoaded(true);
 
+    const applyRemote = (data: CloudPlannerPayload) => {
+      skipNextCloudSave.current = true;
+      if (Array.isArray(data.tasks)) setTasks(migrateHoldTasks(data.tasks as Task[]));
+      if (Array.isArray(data.projects)) setProjects(data.projects as Project[]);
+      if (Array.isArray(data.parentProjects)) setParentProjects(data.parentProjects as ParentProject[]);
+      if (Array.isArray(data.projectPhases)) setProjectPhases(data.projectPhases as ProjectPhase[]);
+      if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
+      if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
+      if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
+      if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
+      if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
+      if (Array.isArray(data.people)) setPeople(data.people as Person[]);
+      if (Array.isArray(data.customDocTypes)) setCustomDocTypes(data.customDocTypes as DocType[]);
+    };
+
     let cancelled = false;
     loadCloudState().then(({ data, error }) => {
       if (cancelled || error) return;
       if (data && (Array.isArray(data.tasks) || Array.isArray(data.projects) || Array.isArray(data.companies))) {
-        skipNextCloudSave.current = true;
-        if (Array.isArray(data.tasks)) setTasks(migrateHoldTasks(data.tasks as Task[]));
-        if (Array.isArray(data.projects)) setProjects(data.projects as Project[]);
-        if (Array.isArray(data.parentProjects)) setParentProjects(data.parentProjects as ParentProject[]);
-        if (Array.isArray(data.projectPhases)) setProjectPhases(data.projectPhases as ProjectPhase[]);
-        if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
-        if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
-        if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
-        if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
-        if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
-        if (Array.isArray(data.people)) setPeople(data.people as Person[]);
-        if (Array.isArray(data.customDocTypes)) setCustomDocTypes(data.customDocTypes as DocType[]);
+        lastCloudJson.current = JSON.stringify(data);
+        applyRemote(data);
         cloudReady.current = true;
       } else {
         cloudReady.current = true;
+        lastCloudJson.current = JSON.stringify(initial);
         void saveCloudState(initial);
       }
     });
-    return () => { cancelled = true; };
+
+    const syncFromCloud = () => {
+      if (!cloudReady.current || pendingSave.current || cancelled) return;
+      void loadCloudState().then(({ data, error }) => {
+        if (cancelled || error || !data || pendingSave.current) return;
+        const serialized = JSON.stringify(data);
+        if (serialized === lastCloudJson.current) return;
+        lastCloudJson.current = serialized;
+        applyRemote(data);
+      });
+    };
+
+    const pollId = window.setInterval(syncFromCloud, 8000);
+    const onFocus = () => syncFromCloud();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncFromCloud();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -466,8 +499,16 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       skipNextCloudSave.current = false;
       return;
     }
-    const timer = setTimeout(() => { void saveCloudState(payload); }, 400);
-    return () => clearTimeout(timer);
+    pendingSave.current = true;
+    const timer = setTimeout(() => {
+      pendingSave.current = false;
+      lastCloudJson.current = JSON.stringify(payload);
+      void saveCloudState(payload);
+    }, 400);
+    return () => {
+      pendingSave.current = false;
+      clearTimeout(timer);
+    };
   }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, companies, revTrash, people, customDocTypes, loaded]);
 
   const companyOf = (code: string) => {

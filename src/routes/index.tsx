@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,6 +65,9 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [stagesOpen, setStagesOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [completedOpen, setCompletedOpen] = useState(false);
+  const [hideRevisions, setHideRevisions] = useState(() => {
+    try { return typeof localStorage !== "undefined" && localStorage.getItem("projecthub-hide-revisions") === "1"; } catch { return false; }
+  });
   const [editing, setEditing] = useState<Task | null>(null);
   const [viewing, setViewing] = useState<Task | null>(null);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
@@ -332,6 +335,19 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 <TabsList><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
               </Tabs>
               <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button
+                  variant={hideRevisions ? "secondary" : "outline"}
+                  size="sm"
+                  onClick={() => {
+                    setHideRevisions((prev) => {
+                      const next = !prev;
+                      try { localStorage.setItem("projecthub-hide-revisions", next ? "1" : "0"); } catch {}
+                      return next;
+                    });
+                  }}
+                >
+                  <Layers className="mr-1.5 h-4 w-4" />{hideRevisions ? "Mostrar revisões" : "Ocultar revisões"}
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setCompletedOpen(true)}>
                   <CheckCircle2 className="mr-1.5 h-4 w-4 text-emerald-600" />Concluídos ({completedCount})
                 </Button>
@@ -358,7 +374,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 </Button>
               </div>
             </div>
-            <KanbanView groupBy={groupBy} me={me} onEdit={openEdit} onNew={openNew} />
+            <KanbanView groupBy={groupBy} me={me} hideRevisionLayers={hideRevisions} onEdit={openEdit} onNew={openNew} />
           </div>
         )}
         {view === "dashboard" && <DashboardView />}

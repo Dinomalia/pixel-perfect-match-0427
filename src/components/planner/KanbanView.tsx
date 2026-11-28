@@ -13,7 +13,7 @@ import { NewRevisionDialog, RevisionSelect, confirmDeleteRevision } from "./Revi
 export type GroupBy = "status" | "person" | "project";
 type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; items: Task[] };
 
-export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; me?: string; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
+export function KanbanView({ groupBy, me, hideRevisionLayers, onEdit, onNew }: { groupBy: GroupBy; me?: string; hideRevisionLayers?: boolean; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
   const { filtered, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const activeFiltered = filtered.filter((t) => !t.completedAt);
   const [over, setOver] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
               const hist = t.history ?? [];
               const n = hist.length;
               const back = hist[n - 1];
-              const layers = hist.slice(-2);
+              const layers = hideRevisionLayers ? [] : hist.slice(-2);
               const qr = !!t.qualityRework;
               const cardStyle = getStatusStyle(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
