@@ -17,7 +17,7 @@ const schema = z.object({
   title: z.string().trim().min(1, "Informe o título").max(150),
   docType: z.string().trim().min(1, "Selecione o tipo de documento").max(10, "Tipo com até 10 caracteres"),
   gedeUrl: z.string().trim().max(500).refine((v) => !v || isNetPath(v) || /^https?:\/\//i.test(v), "Link GED inválido (use http(s):// ou caminho de rede)"),
-  assignees: z.array(z.string()).min(1, "Selecione ao menos um responsável"),
+  assignees: z.array(z.string()),
   dueDate: z.string().min(1, "Informe o prazo"),
   notes: z.string().max(2000),
 });
