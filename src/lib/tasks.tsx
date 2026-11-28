@@ -174,7 +174,7 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
     ...t,
     revision: s.rev,
     status: s.status,
-    assignees: [...s.assignees],
+    assignees: t.assignees.length > 0 ? [...t.assignees] : [...s.assignees],
     gedeUrl: s.gedeUrl,
     dueDate: s.dueDate,
     notes: s.note,
@@ -646,7 +646,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks((ts) => ts.map((x) => {
         if (x.id !== id) return x;
         if (i.rev === revOf(x) || x.history?.some((h) => h.rev === i.rev)) return x;
-        const snap = snapshotOf(x, new Date().toISOString().slice(0, 10));
+        const todayIso = new Date().toISOString();
+        const snap: RevisionSnapshot = {
+          ...snapshotOf(x, todayIso.slice(0, 10)),
+          completedAt: x.completedAt ?? todayIso,
+        };
         return {
           ...x,
           revision: i.rev,
