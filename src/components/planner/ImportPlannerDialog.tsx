@@ -307,13 +307,17 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const sandechCode = get(cells, "Código SANDECH", "Codigo SANDECH") || undefined;
         const clientCode = get(cells, "Código Cliente", "Codigo Cliente") || undefined;
 
-        const projParts = projetoRaw.split(/\s*[·-]\s*/);
+        const projParts = projetoRaw.split(/\s*[·—-]\s*/);
         const inferredProjectCode = (projParts[0] || projetoRaw || "").trim().toUpperCase() || undefined;
         const inferredProjectName = (projParts.slice(1).join(" - ") || projetoRaw || "").trim() || undefined;
         const qualityRework = /^(sim|yes|true|1)$/i.test(reworkRaw) ? 1 : Number(reworkRaw) > 0 ? Number(reworkRaw) : undefined;
 
         const mappedStatus = STAGE_LABEL_MAP[norm(statusRaw)] ?? (statusRaw || "Elaboração");
-        const completedAt = norm(mappedStatus) === "aprovado" ? new Date().toISOString() : undefined;
+        const concludedRaw = get(cells, "Concluído", "Concluida", "Concluido", "Completed");
+        const isConcluded = concludedRaw
+          ? /^(sim|s|yes|y|true|1|concluid)/i.test(norm(concludedRaw))
+          : norm(mappedStatus) === "aprovado";
+        const completedAt = isConcluded ? new Date().toISOString() : undefined;
         const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
 
         const isDuplicate = tasks.some(
@@ -632,6 +636,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                     <th className="p-2">Categoria / Projeto</th>
                     <th className="p-2">Disciplina</th>
                     <th className="p-2">Etapa</th>
+                    <th className="p-2">Concluída?</th>
                     <th className="p-2">SANDECH</th>
                     <th className="p-2">Status</th>
                   </tr>
@@ -648,7 +653,28 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                       <td className="p-2 font-medium max-w-[240px] truncate">{r.title}</td>
                       <td className="p-2 text-muted-foreground">{r.inferredProjectCode ?? r.categoryRaw ?? "—"}</td>
                       <td className="p-2">{r.docType}</td>
-                      <td className="p-2">{r.completedAt ? "Concluído" : r.status}</td>
+                      <td className="p-2">{r.status}</td>
+                      <td className="p-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRows((rs) =>
+                              rs.map((x, idx) =>
+                                idx === i
+                                  ? { ...x, completedAt: x.completedAt ? undefined : new Date().toISOString() }
+                                  : x,
+                              ),
+                            )
+                          }
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                            r.completedAt
+                              ? "bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25"
+                              : "bg-muted text-muted-foreground hover:bg-muted/80"
+                          }`}
+                        >
+                          {r.completedAt ? "Sim" : "Não"}
+                        </button>
+                      </td>
                       <td className="p-2 font-mono">{r.sandechCode ?? "—"}</td>
                       <td className="p-2">
                         {r.isDuplicate ? (
