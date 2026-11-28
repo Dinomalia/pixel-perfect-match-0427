@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
@@ -53,6 +53,18 @@ function Kpi({
 
 const localToday = () => format(new Date(), "yyyy-MM-dd");
 const OUTRO_TASK_ID = "__OUTRO__";
+const CORPORATIVO_TASK_ID = "__CORPORATIVO__";
+const isCorpId = (id: string) => id === CORPORATIVO_TASK_ID || id === OUTRO_TASK_ID;
+
+const ENG_QUOTES = [
+  "Fator de segurança 2.0: um café forte antes de abrir qualquer P&ID.",
+  "Se a conta não fechar, arredonda o π para 3 e confia no coeficiente de cagaço.",
+  "Na engenharia, nada é impossível — só precisa de mais uma revisão.",
+  "Documentação em dia é o verdadeiro cálculo estrutural da paz.",
+  "Se funcionou de primeira na planilha, desconfie e revise a fórmula.",
+  "Quem nunca brigou com uma tolerância de 0,1 mm não sabe o que é emoção.",
+  "Rev. 0 é esperança; Rev. C é experiência.",
+];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
   const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
@@ -65,12 +77,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
-  const [showAllOpen, setShowAllOpen] = useState(true);
+  const [showAllOpen, setShowAllOpen] = useState(false);
   const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "critical" | "soon" | "action">("all");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editHours, setEditHours] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [nowTime, setNowTime] = useState(() => new Date());
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTime(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const hasRework = (t: Task) =>
     Boolean(t.qualityRework || t.status === "Retrabalho" || t.subtags?.some((s) => s.toLowerCase() === "retrabalho"));
@@ -107,33 +125,46 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     setKpiFilter((cur) => (cur === target ? "all" : target));
     carouselRef.current?.scrollTo({ left: 0, behavior: "smooth" });
   };
-  const hour = new Date().getHours();
+  const hour = nowTime.getHours();
   const hello = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
-  const today = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  const today = nowTime.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  const clockStr = nowTime.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const quoteIdx = (nowTime.getDate() + me.split("").reduce((a, c) => a + c.charCodeAt(0), 0)) % ENG_QUOTES.length;
+  const engQuote = ENG_QUOTES[quoteIdx]!;
 
-  // Searchable documents for time logging
+  // Searchable documents for time logging (only assigned to selected collaborator)
   const searchableDocs = useMemo(() => {
     const q = docSearch.toLowerCase().trim();
-    const base = tasks;
+    const base = tasks.filter((t) => !t.completedAt && t.assignees.includes(me));
     if (!q) return base;
     return base.filter((t) =>
       `${t.title} ${t.projectCode} ${t.docType} ${t.sandechCode ?? ""} ${t.clientCode ?? ""}`.toLowerCase().includes(q),
     );
-  }, [tasks, docSearch]);
+  }, [tasks, docSearch, me]);
 
-  const activeDocId = selectedTaskId === OUTRO_TASK_ID || (selectedTaskId && searchableDocs.some((t) => t.id === selectedTaskId))
+  const activeDocId = isCorpId(selectedTaskId) || (selectedTaskId && searchableDocs.some((t) => t.id === selectedTaskId))
     ? selectedTaskId
-    : searchableDocs[0]?.id ?? OUTRO_TASK_ID;
+    : searchableDocs[0]?.id ?? CORPORATIVO_TASK_ID;
 
   const handleAddLog = () => {
     if (!activeDocId) { toast.error("Selecione um documento"); return; }
+    if (isCorpId(activeDocId) && !logNotes.trim()) {
+      toast.error("Descreva a atividade corporativa (ex.: Reunião semanal)");
+      return;
+    }
     const h = Number(hoursInput.replace(",", "."));
     if (!workDate) { toast.error("Informe a data"); return; }
     if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1.5)"); return; }
     addTimeLog({ taskId: activeDocId, personId: me, workDate, hours: Math.round(h * 100) / 100, notes: logNotes.trim() || undefined });
     setLogNotes("");
-    toast.success(`${h}h registradas no documento!`);
+    toast.success(`${h}h registradas!`);
   };
+
+  // Personalized time logs for selected collaborator
+  const myTimeLogs = useMemo(
+    () => timeLogs.filter((l) => !l.personId || l.personId === me),
+    [timeLogs, me],
+  );
 
   // Weekly summary calculation
   const weekStartDate = useMemo(() => {
@@ -153,32 +184,42 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const weekLogs = useMemo(() => {
     const from = weekDays[0]!.key;
     const to = weekDays[6]!.key;
-    return timeLogs.filter((l) => l.workDate >= from && l.workDate <= to);
-  }, [timeLogs, weekDays]);
+    return myTimeLogs.filter((l) => l.workDate >= from && l.workDate <= to);
+  }, [myTimeLogs, weekDays]);
 
   const weeklyByDoc = useMemo(() => {
-    const map = new Map<string, { task: Task | undefined; byDay: Record<string, number>; total: number }>();
+    const map = new Map<string, { taskId: string; corpLabel?: string | undefined; task: Task | undefined; byDay: Record<string, number>; total: number }>();
     for (const log of weekLogs) {
-      const entry = map.get(log.taskId) ?? { task: tasks.find((t) => t.id === log.taskId), byDay: {} as Record<string, number>, total: 0 };
+      const corp = isCorpId(log.taskId);
+      const corpLabel = corp ? (log.notes?.trim() || "Atividade corporativa") : undefined;
+      const key = corp ? `${CORPORATIVO_TASK_ID}::${corpLabel}` : log.taskId;
+      const entry = map.get(key) ?? {
+        taskId: log.taskId,
+        corpLabel,
+        task: corp ? undefined : tasks.find((t) => t.id === log.taskId),
+        byDay: {} as Record<string, number>,
+        total: 0,
+      };
       entry.byDay[log.workDate] = (entry.byDay[log.workDate] ?? 0) + log.hours;
       entry.total = Math.round((entry.total + log.hours) * 100) / 100;
-      map.set(log.taskId, entry);
+      map.set(key, entry);
     }
-    return [...map.entries()].map(([taskId, v]) => ({ taskId, ...v })).sort((a, b) => b.total - a.total);
+    return [...map.entries()].map(([rowKey, v]) => ({ rowKey, ...v })).sort((a, b) => b.total - a.total);
   }, [weekLogs, tasks]);
 
   const weekTotalHours = useMemo(() => Math.round(weeklyByDoc.reduce((acc, r) => acc + r.total, 0) * 100) / 100, [weeklyByDoc]);
 
   const copyWeeklySummary = () => {
     if (weeklyByDoc.length === 0) { toast.error("Nenhum apontamento nesta semana"); return; }
-    const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) - ${person?.name ?? "Equipe"}`;
-    const cols = ["Código", "Documento", ...weekDays.map((d) => `${d.label} ${d.dayNum}`), "Total (h)"].join("\t");
+    const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) - ${person?.name ?? "Colaborador"}`;
+    const cols = ["Projeto", "Documento", "Total (h)"].join("\t");
     const lines = weeklyByDoc.map((r) => {
-      const isOutro = r.taskId === OUTRO_TASK_ID;
-      const code = isOutro ? "OUTRO" : (r.task?.sandechCode || (r.task ? `${r.task.projectCode}-${r.task.docType}` : r.taskId));
-      const title = isOutro ? "Reuniões / Atividades internas / Outros" : (r.task?.title ?? "Documento removido");
-      const daysCols = weekDays.map((d) => (r.byDay[d.key] ? String(r.byDay[d.key]).replace(".", ",") : "0"));
-      return [code, title, ...daysCols, String(r.total).replace(".", ",")].join("\t");
+      const corp = isCorpId(r.taskId);
+      const project = corp ? "CORPORATIVO" : (r.task?.projectCode ?? "—");
+      const doc = corp
+        ? (r.corpLabel ?? "Atividade corporativa")
+        : (r.task ? `${r.task.sandechCode ? `${r.task.sandechCode} - ` : ""}${r.task.title}` : "Documento removido");
+      return [project, doc, String(r.total).replace(".", ",")].join("\t");
     });
     const footer = `Total Geral da Semana: ${String(weekTotalHours).replace(".", ",")} h`;
     void copyPath([header, cols, ...lines, footer].join("\n"), "Resumo da semana copiado!");
@@ -186,12 +227,19 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-5 shadow-card">
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{person ? initials(person.name) : "?"}</span>
-        <div className="min-w-0">
-          <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
-          <p className="text-sm text-muted-foreground">{person?.role} · <span className="capitalize">{today}</span></p>
-          <p className="mt-1 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo esta semana{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-card">
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{person ? initials(person.name) : "?"}</span>
+          <div className="min-w-0">
+            <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
+            <p className="text-xs italic text-primary/90">“{engQuote}”</p>
+            <p className="mt-1 text-sm text-muted-foreground">{person?.role} · <span className="capitalize">{today}</span></p>
+            <p className="mt-0.5 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo esta semana{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 font-mono text-lg font-bold text-primary">
+          <Clock className="h-4 w-4" />
+          <span>{clockStr}</span>
         </div>
       </section>
 
@@ -415,7 +463,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               <Select value={activeDocId} onValueChange={setSelectedTaskId}>
                 <SelectTrigger><SelectValue placeholder="Selecione um documento" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={OUTRO_TASK_ID}>OUTRO — Reunião / Atividade interna / Outros</SelectItem>
+                  <SelectItem value={CORPORATIVO_TASK_ID}>CORPORATIVO — Reunião / Atividade interna / Outros</SelectItem>
                   {searchableDocs.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
                       {t.sandechCode ? `${t.sandechCode} · ` : `${t.projectCode} [${t.docType}] · `}{t.title}
@@ -435,25 +483,31 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Observação (opcional)</Label>
-              <Input placeholder="Ex.: elaboração da folha de dados" value={logNotes} onChange={(e) => setLogNotes(e.target.value)} maxLength={200} />
+              <Label>{isCorpId(activeDocId) ? "Descrição da atividade corporativa (obrigatório)" : "Observação (opcional)"}</Label>
+              <Input
+                placeholder={isCorpId(activeDocId) ? "Ex.: Reunião semanal, treinamento, alinhamento..." : "Ex.: elaboração da folha de dados"}
+                value={logNotes}
+                onChange={(e) => setLogNotes(e.target.value)}
+                maxLength={200}
+              />
             </div>
             <Button type="button" className="w-full" onClick={handleAddLog}><Plus className="mr-1.5 h-4 w-4" />Registrar horas</Button>
           </div>
 
-          {timeLogs.length > 0 && (
+          {myTimeLogs.length > 0 && (
             <div className="space-y-2 border-t border-border pt-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Últimos lançamentos</p>
               <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                {timeLogs.slice(0, 10).map((l) => {
-                  const isOutro = l.taskId === OUTRO_TASK_ID;
-                  const t = isOutro ? null : tasks.find((x) => x.id === l.taskId);
+                {myTimeLogs.slice(0, 10).map((l) => {
+                  const isCorp = isCorpId(l.taskId);
+                  const t = isCorp ? null : tasks.find((x) => x.id === l.taskId);
                   const isEditing = editingLogId === l.id;
+                  const titleLabel = isCorp ? `CORPORATIVO${l.notes ? ` · ${l.notes}` : ""}` : (t?.title ?? "Documento");
                   return (
                     <div key={l.id} className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
                       {isEditing ? (
                         <div className="space-y-1.5">
-                          <p className="truncate font-medium">{isOutro ? "OUTRO (Reunião / Outros)" : (t?.title ?? "Documento")}</p>
+                          <p className="truncate font-medium">{titleLabel}</p>
                           <div className="flex items-center gap-1.5">
                             <Input
                               type="number"
@@ -499,8 +553,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       ) : (
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">{isOutro ? "OUTRO (Reunião / Outros)" : (t?.title ?? "Documento")}</p>
-                            <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{l.hours}h</b>{l.notes ? ` · ${l.notes}` : ""}</p>
+                            <p className="truncate font-medium">{titleLabel}</p>
+                            <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{l.hours}h</b>{!isCorp && l.notes ? ` · ${l.notes}` : ""}</p>
                           </div>
                           <div className="flex shrink-0 items-center gap-0.5">
                             <Button
@@ -563,10 +617,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               </thead>
               <tbody className="divide-y divide-border">
                 {weeklyByDoc.map((row) => (
-                  <tr key={row.taskId}>
+                  <tr key={row.rowKey}>
                     <td className="max-w-[220px] py-2.5 pr-3">
-                      <p className="truncate font-medium text-foreground">{row.taskId === OUTRO_TASK_ID ? "OUTRO (Reunião / Outros)" : (row.task?.title ?? "Documento removido")}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">{row.taskId === OUTRO_TASK_ID ? "OUTRO" : (row.task?.sandechCode || row.task?.projectCode)}</p>
+                      <p className="truncate font-medium text-foreground">{isCorpId(row.taskId) ? (row.corpLabel ?? "Atividade corporativa") : (row.task?.title ?? "Documento removido")}</p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">{isCorpId(row.taskId) ? "CORPORATIVO" : (row.task?.sandechCode || row.task?.projectCode)}</p>
                     </td>
                     {weekDays.map((d) => (
                       <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">
