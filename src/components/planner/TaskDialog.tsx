@@ -26,7 +26,7 @@ const NEW = "__new__";
 const NONE = "__none__";
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
-  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addPhase, renamePhase, addCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
     dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
@@ -44,6 +44,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   const [editingDocType, setEditingDocType] = useState(false);
   const [editTypeCode, setEditTypeCode] = useState("");
   const [editTypeName, setEditTypeName] = useState("");
+  const [editingCompany, setEditingCompany] = useState(false);
+  const [editCompanyName, setEditCompanyName] = useState("");
+  const [editingProject, setEditingProject] = useState(false);
+  const [editProjCode, setEditProjCode] = useState("");
+  const [editProjName, setEditProjName] = useState("");
   const [newSubtag, setNewSubtag] = useState("");
 
   useEffect(() => {
@@ -118,23 +123,179 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>1. Empresa / Cliente</Label>
-            <Select value={companyId} onValueChange={(v) => { setCompanyId(v); set("projectCode", projects.find((p) => p.companyId === v)?.code ?? (v === NEW ? NEW : "")); set("phaseId", ""); }}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-              <SelectContent>
-                {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-                <SelectItem value={NEW}>+ Nova empresa</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <Select value={companyId} onValueChange={(v) => { setCompanyId(v); setEditingCompany(false); set("projectCode", projects.find((p) => p.companyId === v)?.code ?? (v === NEW ? NEW : "")); set("phaseId", ""); }}>
+                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectContent>
+                  {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                  <SelectItem value={NEW}>+ Nova empresa</SelectItem>
+                </SelectContent>
+              </Select>
+              {companyId && companyId !== NEW && (
+                <>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="h-9 w-9 shrink-0"
+                    title="Editar empresa"
+                    aria-label="Editar empresa"
+                    onClick={() => {
+                      const cur = companies.find((c) => c.id === companyId);
+                      setEditCompanyName(cur?.name ?? "");
+                      setEditingCompany((v) => !v);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  {companies.length > 1 && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-9 w-9 shrink-0 text-destructive hover:text-destructive"
+                      title="Excluir empresa"
+                      aria-label="Excluir empresa"
+                      onClick={() => {
+                        const cur = companies.find((c) => c.id === companyId);
+                        if (window.confirm(`Deseja excluir a empresa "${cur?.name}"?`)) {
+                          const removed = companyId;
+                          const next = companies.find((c) => c.id !== removed)?.id ?? "";
+                          deleteCompany(removed);
+                          setCompanyId(next);
+                          setEditingCompany(false);
+                          toast.success("Empresa excluída");
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+            {editingCompany && companyId && companyId !== NEW && (
+              <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/30 p-2">
+                <Input
+                  className="h-8 flex-1 text-xs"
+                  placeholder="Nome da empresa"
+                  value={editCompanyName}
+                  onChange={(e) => setEditCompanyName(e.target.value)}
+                  maxLength={80}
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 text-emerald-600"
+                  aria-label="Salvar empresa"
+                  onClick={() => {
+                    if (!editCompanyName.trim()) { toast.error("Informe o nome da empresa"); return; }
+                    renameCompany(companyId, editCompanyName);
+                    setEditingCompany(false);
+                    toast.success("Empresa atualizada!");
+                  }}
+                >
+                  <Check className="h-4 w-4" />
+                </Button>
+                <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Cancelar edição da empresa" onClick={() => setEditingCompany(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label>2. Projeto Mãe</Label>
-            <Select value={companyId === NEW ? NEW : form.projectCode} onValueChange={(v) => { set("projectCode", v); set("phaseId", ""); setRenamingPhase(false); }} disabled={companyId === NEW}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-              <SelectContent>
-                {companyProjects.map((p) => <SelectItem key={p.code} value={p.code}>{p.code} · {p.name}</SelectItem>)}
-                <SelectItem value={NEW}>+ Novo projeto</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <Select value={companyId === NEW ? NEW : form.projectCode} onValueChange={(v) => { set("projectCode", v); set("phaseId", ""); setRenamingPhase(false); setEditingProject(false); }} disabled={companyId === NEW}>
+                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectContent>
+                  {companyProjects.map((p) => <SelectItem key={p.code} value={p.code}>{p.code} · {p.name}</SelectItem>)}
+                  <SelectItem value={NEW}>+ Novo projeto</SelectItem>
+                </SelectContent>
+              </Select>
+              {companyId !== NEW && form.projectCode && form.projectCode !== NEW && (
+                <>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="h-9 w-9 shrink-0"
+                    title="Editar projeto"
+                    aria-label="Editar projeto"
+                    onClick={() => {
+                      const cur = projects.find((p) => p.code === form.projectCode);
+                      setEditProjCode(cur?.code ?? form.projectCode);
+                      setEditProjName(cur?.name ?? "");
+                      setEditingProject((v) => !v);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  {projects.length > 1 && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-9 w-9 shrink-0 text-destructive hover:text-destructive"
+                      title="Excluir projeto"
+                      aria-label="Excluir projeto"
+                      onClick={() => {
+                        if (window.confirm(`Deseja excluir o projeto "${form.projectCode}"?`)) {
+                          const removed = form.projectCode;
+                          const next = projects.find((p) => p.code !== removed)?.code ?? "";
+                          deleteProject(removed);
+                          set("projectCode", next);
+                          setEditingProject(false);
+                          toast.success("Projeto excluído");
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+            {editingProject && form.projectCode && form.projectCode !== NEW && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/30 p-2">
+                <Input
+                  className="h-8 w-28 text-xs uppercase"
+                  placeholder="Código"
+                  value={editProjCode}
+                  onChange={(e) => setEditProjCode(e.target.value)}
+                  maxLength={30}
+                />
+                <Input
+                  className="h-8 min-w-[140px] flex-1 text-xs"
+                  placeholder="Nome do projeto"
+                  value={editProjName}
+                  onChange={(e) => setEditProjName(e.target.value)}
+                  maxLength={100}
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 text-emerald-600"
+                  aria-label="Salvar projeto"
+                  onClick={() => {
+                    const c = editProjCode.trim().toUpperCase();
+                    const n = editProjName.trim();
+                    if (!c || !n) { toast.error("Informe código e nome do projeto"); return; }
+                    updateProject(form.projectCode, c, n);
+                    set("projectCode", c);
+                    setEditingProject(false);
+                    toast.success("Projeto atualizado!");
+                  }}
+                >
+                  <Check className="h-4 w-4" />
+                </Button>
+                <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Cancelar edição do projeto" onClick={() => setEditingProject(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
           {companyId === NEW && <div className="sm:col-span-2 space-y-1.5"><Label>Nome da nova empresa</Label><Input value={newCompany} onChange={(e) => setNewCompany(e.target.value)} maxLength={80} /></div>}
           {showNewProject && (
@@ -160,14 +321,37 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
                 </button>
               )}
             </div>
-            <Select value={form.phaseId || NONE} onValueChange={(v) => { set("phaseId", v === NONE ? "" : v); setRenamingPhase(false); }} disabled={showNewProject}>
-              <SelectTrigger><SelectValue placeholder="Selecione a fase" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>Sem fase definida</SelectItem>
-                {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
-                <SelectItem value={NEW}>+ Nova fase (ex: Projeto Básico, FEED)</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <Select value={form.phaseId || NONE} onValueChange={(v) => { set("phaseId", v === NONE ? "" : v); setRenamingPhase(false); }} disabled={showNewProject}>
+                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione a fase" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Sem fase definida</SelectItem>
+                  {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
+                  <SelectItem value={NEW}>+ Nova fase (ex: Projeto Básico, FEED)</SelectItem>
+                </SelectContent>
+              </Select>
+              {form.phaseId && form.phaseId !== NEW && form.phaseId !== NONE && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="h-9 w-9 shrink-0 text-destructive hover:text-destructive"
+                  title="Excluir fase"
+                  aria-label="Excluir fase"
+                  onClick={() => {
+                    const cur = availablePhases.find((p) => p.id === form.phaseId);
+                    if (window.confirm(`Deseja excluir a fase "${cur?.name}"?`)) {
+                      deletePhase(form.phaseId!);
+                      set("phaseId", "");
+                      setRenamingPhase(false);
+                      toast.success("Fase excluída");
+                    }
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
             {form.phaseId === NEW && (
               <Input placeholder="Nome da nova fase (opcional, ex: Projeto Detalhado)" value={newPhaseName} onChange={(e) => setNewPhaseName(e.target.value)} maxLength={80} />
             )}
@@ -317,25 +501,42 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               {availableSubtags.map((tag) => {
                 const active = (form.subtags ?? []).some((s) => s.toLowerCase() === tag.toLowerCase());
                 return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => {
-                      const prev = form.subtags ?? [];
-                      set("subtags", active ? prev.filter((s) => s.toLowerCase() !== tag.toLowerCase()) : [...prev, tag]);
-                    }}
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
-                      active
-                        ? tag.toUpperCase() === "HOLD"
-                          ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                          : tag.toLowerCase() === "retrabalho"
-                            ? "border-status-rework bg-status-rework/20 text-status-rework"
-                            : "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-muted/50 text-muted-foreground hover:bg-accent"
-                    }`}
-                  >
-                    {tag}
-                  </button>
+                  <span key={tag} className="inline-flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prev = form.subtags ?? [];
+                        set("subtags", active ? prev.filter((s) => s.toLowerCase() !== tag.toLowerCase()) : [...prev, tag]);
+                      }}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                        active
+                          ? tag.toUpperCase() === "HOLD"
+                            ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                            : tag.toLowerCase() === "retrabalho"
+                              ? "border-status-rework bg-status-rework/20 text-status-rework"
+                              : "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-muted/50 text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                    {tag.toUpperCase() !== "HOLD" && tag.toLowerCase() !== "retrabalho" && (
+                      <button
+                        type="button"
+                        title={`Excluir subtag ${tag}`}
+                        aria-label={`Excluir subtag ${tag}`}
+                        onClick={() => {
+                          if (window.confirm(`Excluir a subtag "${tag}"?`)) {
+                            deleteSubtag(tag);
+                            set("subtags", (form.subtags ?? []).filter((s) => s.toLowerCase() !== tag.toLowerCase()));
+                          }
+                        }}
+                        className="rounded-full p-0.5 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </span>
                 );
               })}
             </div>

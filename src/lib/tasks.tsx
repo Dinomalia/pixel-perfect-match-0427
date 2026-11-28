@@ -380,6 +380,8 @@ type Ctx = {
   toggleQualityRework: (id: string) => void;
   updateChecklist: (id: string, fn: (t: Task) => Partial<Pick<Task, "checklist" | "showChecklistOnCard">>) => void;
   addProject: (p: Project) => void;
+  updateProject: (oldCode: string, newCode: string, newName: string) => void;
+  deleteProject: (code: string) => void;
   addParentProject: (p: Omit<ParentProject, "id">) => ParentProject;
   addPhase: (parentProjectId: string, name: string) => ProjectPhase;
   renamePhase: (phaseId: string, name: string) => void;
@@ -390,6 +392,7 @@ type Ctx = {
   deleteStage: (id: string) => void;
   availableSubtags: string[];
   addSubtag: (name: string) => string;
+  deleteSubtag: (tag: string) => void;
   toggleTaskSubtag: (taskId: string, tag: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
   updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes">>) => void;
@@ -399,6 +402,8 @@ type Ctx = {
   stopTimer: (personId?: string) => TimeLog | null;
   cancelTimer: () => void;
   addCompany: (name: string) => string;
+  renameCompany: (id: string, name: string) => void;
+  deleteCompany: (id: string) => void;
   companyOf: (projectCode: string) => Company | undefined;
   people: Person[];
   addPerson: (name: string, role: string) => Person;
@@ -865,6 +870,26 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setProjects((ps) => (ps.some((x) => x.code === p.code) ? ps : [...ps, p]));
       setParentProjects((pps) => (pps.some((x) => x.code === p.code) ? pps : [...pps, { id: `pp${Date.now()}`, code: p.code, name: p.name, companyId: p.companyId }]));
     },
+    updateProject: (oldCode, newCode, newName) => {
+      const oldC = oldCode.trim().toUpperCase();
+      const nextC = newCode.trim().toUpperCase();
+      const nextN = newName.trim();
+      if (!oldC || !nextC || !nextN) return;
+      setProjects((ps) => ps.map((p) => (p.code.toUpperCase() === oldC ? { ...p, code: nextC, name: nextN } : p)));
+      setParentProjects((pps) => pps.map((p) => (p.code.toUpperCase() === oldC ? { ...p, code: nextC, name: nextN } : p)));
+      if (oldC !== nextC) {
+        setTasks((ts) => ts.map((t) => (t.projectCode.toUpperCase() === oldC ? { ...t, projectCode: nextC } : t)));
+      }
+    },
+    deleteProject: (code) => {
+      const target = code.trim().toUpperCase();
+      const fallback = projects.find((p) => p.code.toUpperCase() !== target)?.code ?? "";
+      setProjects((ps) => ps.filter((p) => p.code.toUpperCase() !== target));
+      setParentProjects((pps) => pps.filter((p) => p.code.toUpperCase() !== target));
+      if (fallback) {
+        setTasks((ts) => ts.map((t) => (t.projectCode.toUpperCase() === target ? { ...t, projectCode: fallback, phaseId: undefined } : t)));
+      }
+    },
     addParentProject: (p) => {
       const existing = parentProjects.find((x) => x.code.toLowerCase() === p.code.trim().toLowerCase());
       if (existing) return existing;
@@ -928,6 +953,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setAvailableSubtags((prev) => (prev.some((s) => s.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]));
       return clean;
     },
+    deleteSubtag: (tag) => {
+      const lower = tag.trim().toLowerCase();
+      setAvailableSubtags((prev) => prev.filter((s) => s.toLowerCase() !== lower));
+      setTasks((ts) => ts.map((t) => (t.subtags?.some((s) => s.toLowerCase() === lower) ? { ...t, subtags: t.subtags.filter((s) => s.toLowerCase() !== lower) } : t)));
+    },
     toggleTaskSubtag: (taskId, tag) => {
       setTasks((ts) =>
         ts.map((t) => {
@@ -975,6 +1005,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const id = `c${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setCompanies((cs) => (cs.some((c) => c.name.toLowerCase() === name.toLowerCase()) ? cs : [...cs, { id, name }]));
       return id;
+    },
+    renameCompany: (id, name) => {
+      const clean = name.trim();
+      if (!clean) return;
+      setCompanies((cs) => cs.map((c) => (c.id === id ? { ...c, name: clean } : c)));
+    },
+    deleteCompany: (id) => {
+      const fallbackId = companies.find((c) => c.id !== id)?.id;
+      setCompanies((cs) => cs.filter((c) => c.id !== id));
+      if (fallbackId) {
+        setProjects((ps) => ps.map((p) => (p.companyId === id ? { ...p, companyId: fallbackId } : p)));
+        setParentProjects((pps) => pps.map((p) => (p.companyId === id ? { ...p, companyId: fallbackId } : p)));
+      }
     },
     people,
     cloudSyncing,
