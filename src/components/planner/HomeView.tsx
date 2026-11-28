@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ function Kpi({ label, value, icon: Icon, alert }: { label: string; value: number
 const localToday = () => format(new Date(), "yyyy-MM-dd");
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, deleteTimeLog } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, deleteTimeLog, activeTimer, startTimer, stopTimer } = useTasks();
   const [detail, setDetail] = useState<Task | null>(null);
 
   // Time tracking form state
@@ -182,15 +182,34 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       <GedeLink url={t.gedeUrl} />
                       <FolderCopy path={t.folderPath} />
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 gap-1 px-2 text-xs"
-                      onClick={(e) => { e.stopPropagation(); onEdit(t); }}
-                    >
-                      <Pencil className="h-3 w-3" />Editar
-                    </Button>
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={activeTimer?.taskId === t.id ? "destructive" : "outline"}
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() => {
+                          if (activeTimer?.taskId === t.id) {
+                            const log = stopTimer(me);
+                            if (log) toast.success(`${log.hours.toFixed(2)}h registradas no histórico!`);
+                          } else {
+                            startTimer(t.id);
+                            toast.info("Cronômetro iniciado");
+                          }
+                        }}
+                      >
+                        {activeTimer?.taskId === t.id ? <><Square className="h-3 w-3 fill-current" />Parar</> : <><Play className="h-3 w-3" />Iniciar</>}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() => onEdit(t)}
+                      >
+                        <Pencil className="h-3 w-3" />Editar
+                      </Button>
+                    </div>
                   </div>
                 </article>
               );

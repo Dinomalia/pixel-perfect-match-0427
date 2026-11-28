@@ -297,6 +297,10 @@ type Ctx = {
   deleteStage: (id: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
   deleteTimeLog: (id: string) => void;
+  activeTimer: { taskId: string; startedAt: number } | null;
+  startTimer: (taskId: string) => void;
+  stopTimer: (personId?: string) => TimeLog | null;
+  cancelTimer: () => void;
   addCompany: (name: string) => string;
   companyOf: (projectCode: string) => Company | undefined;
   people: Person[];
@@ -306,6 +310,7 @@ type Ctx = {
 const g = globalThis as unknown as { __tasksCtx?: Context<Ctx | null> };
 const TasksContext = g.__tasksCtx ?? (g.__tasksCtx = createContext<Ctx | null>(null));
 const KEY = "planner-bi-v2";
+const TIMER_KEY = "projecthub-timer-v1";
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const [allTasks, setTasks] = useState<Task[]>(SEED_TASKS);
@@ -318,6 +323,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [projectPhases, setProjectPhases] = useState<ProjectPhase[]>(SEED_PHASES);
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
+  const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
+    try {
+      const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TIMER_KEY) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { taskId?: string; startedAt?: number };
+      return parsed.taskId && typeof parsed.startedAt === "number" ? { taskId: parsed.taskId, startedAt: parsed.startedAt } : null;
+    } catch { return null; }
+  });
+  useEffect(() => {
+    try {
+      if (activeTimer) localStorage.setItem(TIMER_KEY, JSON.stringify(activeTimer));
+      else localStorage.removeItem(TIMER_KEY);
+    } catch { /* ignore */ }
+  }, [activeTimer]);
   const [companies, setCompanies] = useState<Company[]>(SEED_COMPANIES);
   const [people, setPeople] = useState<Person[]>(PEOPLE);
   registerPeople(people);
@@ -607,6 +626,29 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return created;
     },
     deleteTimeLog: (id) => setTimeLogs((ls) => ls.filter((l) => l.id !== id)),
+    activeTimer,
+    startTimer: (taskId) => {
+      setActiveTimer({ taskId, startedAt: Date.now() });
+    },
+    stopTimer: (personId) => {
+      if (!activeTimer) return null;
+      const elapsedMs = Math.max(0, Date.now() - activeTimer.startedAt);
+      const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
+      const d = new Date();
+      const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const created: TimeLog = {
+        id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        taskId: activeTimer.taskId,
+        personId: personId || undefined,
+        workDate,
+        hours,
+        notes: "Cronômetro automático",
+      };
+      setTimeLogs((ls) => [created, ...ls]);
+      setActiveTimer(null);
+      return created;
+    },
+    cancelTimer: () => setActiveTimer(null),
     addCompany: (name) => {
       const existing = companies.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (existing) return existing.id;

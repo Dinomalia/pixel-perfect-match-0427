@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { BarChart3, CalendarDays, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Upload, UserPlus, KanbanSquare, LayoutList, LogOut, Plus, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BarChart3, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LayoutList, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/")({
 type View = "home" | "kanban" | "dashboard" | "table" | "timeline" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
-  const { filtered, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf } = useTasks();
+  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer } = useTasks();
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
   const [me, setMe] = useState("p1");
@@ -63,6 +63,18 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeTimer) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeTimer]);
+
+  const timerTask = activeTimer ? tasks.find((t) => t.id === activeTimer.taskId) : null;
+  const elapsedSec = activeTimer ? Math.max(0, Math.floor((nowMs - activeTimer.startedAt) / 1000)) : 0;
+  const fmtElapsed = `${String(Math.floor(elapsedSec / 3600)).padStart(2, "0")}:${String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
   const openNew = (s: Status = "Elaboração") => { setEditing(null); setDefStatus(s); setOpen(true); };
   const openEdit = (t: Task) => { setEditing(t); setOpen(true); };
@@ -109,6 +121,36 @@ function App({ onLogout }: { onLogout?: () => void }) {
           )}
         </div>
       </header>
+      {activeTimer && (
+        <div className="border-b border-primary/20 bg-primary/10">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="inline-flex h-2.5 w-2.5 animate-pulse rounded-full bg-destructive" />
+              <Clock className="h-4 w-4 shrink-0 text-primary" />
+              <span className="font-mono font-bold text-primary">{fmtElapsed}</span>
+              <span className="truncate font-medium">
+                {timerTask ? `${timerTask.sandechCode ? `${timerTask.sandechCode} · ` : ""}${timerTask.title}` : "Documento ativo"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="default"
+                className="h-7 gap-1.5"
+                onClick={() => {
+                  const log = stopTimer(me);
+                  if (log) toast.success(`${log.hours.toFixed(2)}h registradas no seu histórico!`);
+                }}
+              >
+                <Square className="h-3 w-3 fill-current" />Parar e salvar
+              </Button>
+              <Button size="icon" variant="ghost" className="h-7 w-7" title="Descartar cronômetro" onClick={cancelTimer}>
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {view !== "home" && view !== "trash" && (
         <div className="border-b border-border bg-card">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
@@ -154,6 +196,9 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 <TabsList><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
               </Tabs>
               <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                  <Upload className="mr-1.5 h-4 w-4" />Importar Planner
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setStagesOpen(true)}>
                   <SlidersHorizontal className="mr-1.5 h-4 w-4" />Etapas
                 </Button>
@@ -174,7 +219,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 </Button>
               </div>
             </div>
-            <KanbanView groupBy={groupBy} onEdit={openEdit} onNew={openNew} />
+            <KanbanView groupBy={groupBy} me={me} onEdit={openEdit} onNew={openNew} />
           </div>
         )}
         {view === "dashboard" && <DashboardView />}

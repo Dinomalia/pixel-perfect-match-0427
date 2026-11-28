@@ -1,320 +1,514 @@
 import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { Upload, CheckSquare, AlertCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileSpreadsheet, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasks, type ChecklistItem, type Priority, type Task } from "@/lib/tasks";
 
-type ParsedRow = {
-  key: string;
+interface ParsedRow {
+  rowKey: string;
   selected: boolean;
   plannerTaskId?: string | undefined;
   title: string;
-  bucket: string;
-  mappedStatus: string;
-  isNewBucket: boolean;
   docType: string;
   sandechCode?: string | undefined;
+  clientCode?: string | undefined;
   gedeUrl: string;
   folderPath?: string | undefined;
+  categoryRaw: string;
+  inferredCompany?: string | undefined;
+  inferredProjectCode?: string | undefined;
+  inferredProjectName?: string | undefined;
+  status: string;
+  priority: Priority;
+  assigneeNames: string[];
   startDate?: string | undefined;
   dueDate: string;
-  assigneeNames: string[];
-  priority: Priority;
-  notes: string;
+  notes?: string | undefined;
   checklist: ChecklistItem[];
   isDuplicate: boolean;
-  existingId?: string | undefined;
+}
+
+const KNOWN_DISCIPLINES = [
+  "ADF", "FD", "DE", "MD", "ET", "RM", "LI", "RL", "FE", "MC", "PATEC",
+  "Estudo", "Modelagem 3D", "Reunião", "Card Padrão",
+];
+
+const STAGE_LABEL_MAP: Record<string, string> = {
+  "elaboração": "Elaboração",
+  "elaboracao": "Elaboração",
+  "verificação": "Verificação",
+  "verificacao": "Verificação",
+  "qualidade": "Qualidade",
+  "retrabalho": "Retrabalho",
+  "aprovação": "Em Aprovação",
+  "aprovacao": "Em Aprovação",
+  "em aprovação": "Em Aprovação",
+  "em aprovacao": "Em Aprovação",
+  "aprovado": "Aprovado",
+  "hold": "Hold",
 };
 
-function normalizeDate(val: unknown): string {
-  if (!val) return "";
+function norm(s: string): string {
+  return s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function parseExcelDate(val: unknown): string {
+  if (val === undefined || val === null || val === "") return "";
   if (typeof val === "number") {
-    const d = XLSX.SSF.parse_date_code(val);
-    if (d) return `${String(d.y).padStart(4, "0")}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+    const parsed = XLSX.SSF.parse_date_code(val);
+    if (parsed) {
+      return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+    }
   }
   const s = String(val).trim();
+  if (!s) return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   if (br) return `${br[3]}-${br[2]}-${br[1]}`;
-  return "";
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
 
-function getCol(row: Record<string, unknown>, candidates: string[]): string {
-  const keys = Object.keys(row);
-  for (const c of candidates) {
-    const found = keys.find((k) => k.trim().toLowerCase() === c.toLowerCase());
-    if (found && row[found] != null) return String(row[found]).trim();
-  }
-  return "";
+function parsePriority(raw: string): Priority {
+  const n = norm(raw);
+  if (n.includes("urgente") || n.includes("urgent") || n.includes("critica")) return "Crítica";
+  if (n.includes("importante") || n.includes("important") || n.includes("alta") || n.includes("high")) return "Alta";
+  if (n.includes("baixa") || n.includes("low")) return "Baixa";
+  return "Média";
 }
 
-function getRawCol(row: Record<string, unknown>, candidates: string[]): unknown {
-  const keys = Object.keys(row);
-  for (const c of candidates) {
-    const found = keys.find((k) => k.trim().toLowerCase() === c.toLowerCase());
-    if (found && row[found] != null) return row[found];
+function parseCategory(cat: string): { company?: string; projectCode?: string; projectName?: string } {
+  const clean = cat.trim();
+  if (!clean) return {};
+  const m = clean.match(/^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)(?:\s+(.+))?$/);
+  if (m) {
+    const company = m[1]!.toUpperCase();
+    const projectCode = `${company}-${m[2]!.toUpperCase()}`;
+    const projectName = (m[3] || clean).trim();
+    return { company, projectCode, projectName };
   }
-  return undefined;
+  return { projectCode: clean.toUpperCase(), projectName: clean };
+}
+
+function parseLabels(raw: string): { docType?: string | undefined; stageName?: string | undefined } {
+  const tokens = raw.split(/[;,]/).map((t) => t.trim()).filter(Boolean);
+  let docType: string | undefined;
+  let stageName: string | undefined;
+
+  for (const tok of tokens) {
+    const lower = tok.toLowerCase();
+    if (!stageName && STAGE_LABEL_MAP[lower]) {
+      stageName = STAGE_LABEL_MAP[lower];
+      continue;
+    }
+    if (!docType) {
+      const matched = KNOWN_DISCIPLINES.find((d) => d.toLowerCase() === lower);
+      if (matched) docType = matched;
+    }
+  }
+  return { docType, stageName };
+}
+
+function extractNotesFields(notes: string) {
+  const sandechMatch =
+    notes.match(/C[óo]digo\s+Sandech\s*:\s*([^\n\r]+)/i) ??
+    notes.match(/\b([A-Z]{2,6}-[A-Z0-9]{2,}(?:-[A-Z0-9]+){1,})\b/);
+  const clientMatch = notes.match(/C[óo]digo\s+Cliente\s*:\s*([^\n\r]+)/i);
+  const gedMatch =
+    notes.match(/Link\s+do\s+GED\s*:\s*(https?:\/\/[^\s\n\r]+)/i) ??
+    notes.match(/https?:\/\/[^\s\n\r]+/i);
+  const folderMatch =
+    notes.match(/(?:Link\s+da\s+pasta(?:\s+do\s+arquivo)?|Caminho(?:\s+da\s+pasta)?)\s*:\s*([^\n\r]+)/i) ??
+    notes.match(/([A-Za-z]:\\[^\n\r]+|\\\\[^\s\n\r][^\n\r]*)/);
+
+  return {
+    sandechCode: sandechMatch?.[1]?.trim() || undefined,
+    clientCode: clientMatch?.[1]?.trim() || undefined,
+    gedeUrl: gedMatch?.[1]?.trim() ?? gedMatch?.[0]?.trim() ?? "",
+    folderPath: folderMatch?.[1]?.trim() ?? folderMatch?.[0]?.trim() ?? undefined,
+  };
+}
+
+function findHeaderRow(rows: unknown[][]): { headerIndex: number; headers: string[] } | null {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] ?? [];
+    const cells = row.map((c) => String(c ?? "").trim());
+    const joined = cells.map(norm);
+    if (joined.includes("identificacao da tarefa") || joined.includes("nome da tarefa") || joined.includes("task id") || joined.includes("task name")) {
+      return { headerIndex: i, headers: cells };
+    }
+  }
+  return null;
+}
+
+function isStopRow(cells: string[]): boolean {
+  const nonEmpty = cells.filter(Boolean);
+  if (nonEmpty.length === 0) return false;
+  const first = norm(nonEmpty[0] ?? "");
+  return (
+    first === "identificacao da tarefa" ||
+    first === "id da meta" ||
+    first === "id de bucket" ||
+    first === "id do usuario" ||
+    first === "goal id" ||
+    first === "bucket id" ||
+    first === "user id"
+  );
 }
 
 export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { companies, parentProjects, projectPhases, stages, people, tasks, addPerson, addStage, upsertManyTasks } = useTasks();
+  const {
+    tasks, companies, parentProjects, projectPhases, people, stages,
+    addCompany, addParentProject, addPerson, addStage, upsertManyTasks,
+  } = useTasks();
 
-  const [companyId, setCompanyId] = useState(companies[0]?.id ?? "");
-  const [projectCode, setProjectCode] = useState(parentProjects[0]?.code ?? "");
-  const [phaseId, setPhaseId] = useState("");
-  const [createNewBuckets, setCreateNewBuckets] = useState(true);
-  const [duplicateMode, setDuplicateMode] = useState<"update" | "skip">("update");
-  const [rows, setRows] = useState<ParsedRow[]>([]);
   const [fileName, setFileName] = useState("");
+  const [rows, setRows] = useState<ParsedRow[]>([]);
+  const [targetCompanyId, setTargetCompanyId] = useState<string>(companies[0]?.id ?? "");
+  const [targetProjectCode, setTargetProjectCode] = useState<string>(parentProjects[0]?.code ?? "");
+  const [targetPhaseId, setTargetPhaseId] = useState<string>("none");
+  const [autoFromCategory, setAutoFromCategory] = useState(true);
+  const [updateDuplicates, setUpdateDuplicates] = useState(true);
+  const [createMissingStages, setCreateMissingStages] = useState(true);
 
-  const companyProjects = parentProjects.filter((p) => !companyId || p.companyId === companyId);
-  const selectedParent = parentProjects.find((p) => p.code === projectCode);
-  const availablePhases = selectedParent ? projectPhases.filter((ph) => ph.parentProjectId === selectedParent.id) : [];
+  const availableProjects = useMemo(
+    () => parentProjects.filter((pp) => !targetCompanyId || pp.companyId === targetCompanyId),
+    [parentProjects, targetCompanyId],
+  );
+  const selectedParent = parentProjects.find((pp) => pp.code === targetProjectCode);
+  const availablePhases = useMemo(
+    () => (selectedParent ? projectPhases.filter((ph) => ph.parentProjectId === selectedParent.id) : []),
+    [projectPhases, selectedParent],
+  );
 
   const handleFile = async (file: File) => {
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheetName = wb.SheetNames[0];
-      if (!sheetName) { toast.error("Planilha vazia"); return; }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName]!);
-      if (!rawRows.length) { toast.error("Nenhuma tarefa encontrada na planilha"); return; }
-
-      const parsed: ParsedRow[] = rawRows.map((r, idx) => {
-        const rawTitle = getCol(r, ["Nome da tarefa", "Task Name", "Título", "Title"]);
-        const bucket = getCol(r, ["Nome do bucket", "Bucket Name", "Bucket", "Etapa"]) || "Elaboração";
-        const progress = getCol(r, ["Progresso", "Progress"]).toLowerCase();
-        const assignedRaw = getCol(r, ["Atribuído a", "Assigned To"]);
-        const startDate = normalizeDate(getRawCol(r, ["Data de início", "Start Date"]));
-        const dueDate = normalizeDate(getRawCol(r, ["Data de conclusão", "Due Date", "Prazo"])) || new Date().toISOString().slice(0, 10);
-        const labels = getCol(r, ["Rótulos", "Labels"]);
-        const checklistRaw = getCol(r, ["Itens da lista de verificação", "Checklist Items"]);
-        const desc = getCol(r, ["Descrição", "Description", "Notas", "Notes"]);
-        const plannerTaskId = getCol(r, ["ID da tarefa", "Task ID", "ID"]) || undefined;
-
-        const bracketMatch = rawTitle.match(/\[([A-Za-z0-9]{2,8})\]/);
-        const docType = bracketMatch ? bracketMatch[1]!.toUpperCase() : "MD";
-        const codeMatch = rawTitle.match(/\b([A-Z]{2,5}[-_][A-Z0-9]{2,6}(?:[-_][A-Z0-9]{1,8}){1,3})\b/);
-        const sandechCode = codeMatch ? codeMatch[1] : undefined;
-
-        const urlMatch = desc.match(/https?:\/\/[^\s]+/i);
-        const netMatch = desc.match(/(?:[a-zA-Z]:\\[^\r\n]+|\\\\[^\s\r\n]+)/);
-
-        const matchedStage = stages.find((s) => s.name.toLowerCase() === bucket.toLowerCase());
-        const mappedStatus = progress.includes("conclu") || progress.includes("completed")
-          ? "Aprovado"
-          : matchedStage
-            ? matchedStage.name
-            : bucket;
-
-        const checklist: ChecklistItem[] = checklistRaw
-          ? checklistRaw.split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).map((text, ci) => ({ id: `ck-${idx}-${ci}-${Date.now()}`, text, done: false }))
-          : [];
-
-        const assigneeNames = assignedRaw
-          ? assignedRaw.split(/[;,]+/).map((s) => s.trim()).filter(Boolean)
-          : [];
-
-        const priority: Priority = labels.toLowerCase().includes("crític") || labels.toLowerCase().includes("urgent")
-          ? "Crítica"
-          : labels.toLowerCase().includes("alt") || labels.toLowerCase().includes("high")
-            ? "Alta"
-            : labels.toLowerCase().includes("baix") || labels.toLowerCase().includes("low")
-              ? "Baixa"
-              : "Média";
-
-        const existing = tasks.find(
-          (t) =>
-            (plannerTaskId && t.plannerTaskId === plannerTaskId) ||
-            (sandechCode && t.sandechCode === sandechCode && t.title.toLowerCase() === rawTitle.toLowerCase()),
-        );
-
-        return {
-          key: `${idx}-${plannerTaskId ?? rawTitle}`,
-          selected: true,
-          plannerTaskId,
-          title: rawTitle || `Tarefa ${idx + 1}`,
-          bucket,
-          mappedStatus,
-          isNewBucket: !matchedStage && mappedStatus === bucket,
-          docType,
-          sandechCode,
-          gedeUrl: urlMatch?.[0] ?? "",
-          folderPath: netMatch?.[0] ?? undefined,
-          startDate: startDate || undefined,
-          dueDate,
-          assigneeNames,
-          priority,
-          notes: desc,
-          checklist,
-          isDuplicate: !!existing,
-          existingId: existing?.id,
-        };
-      });
-
-      setRows(parsed);
-      setFileName(file.name);
-    } catch {
-      toast.error("Não foi possível ler a planilha .xlsx");
+    setFileName(file.name);
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array" });
+    const firstSheet = wb.SheetNames[0];
+    if (!firstSheet) {
+      toast.error("Planilha vazia");
+      return;
     }
-  };
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[firstSheet]!, { header: 1, defval: "" });
+    const found = findHeaderRow(matrix);
+    if (!found) {
+      toast.error("Cabeçalho do Planner não encontrado (esperado: Identificação da tarefa / Nome da tarefa)");
+      return;
+    }
 
-  const selectedRows = useMemo(() => rows.filter((r) => r.selected), [rows]);
-
-  const confirmImport = () => {
-    if (!projectCode) { toast.error("Selecione o Projeto Mãe de destino"); return; }
-    const toImport = selectedRows.filter((r) => !(r.isDuplicate && duplicateMode === "skip"));
-    if (!toImport.length) { toast.error("Nenhuma tarefa selecionada para importar"); return; }
-
-    const fallbackStage = stages[0]?.name ?? "Elaboração";
-    const createdBuckets = new Set<string>();
-    const personCache = [...people];
-
-    const resolvePersonId = (name: string) => {
-      const found = personCache.find((p) => p.name.toLowerCase() === name.toLowerCase());
-      if (found) return found.id;
-      const created = addPerson(name, "Colaborador");
-      personCache.push(created);
-      return created.id;
-    };
-
-    const tasksToUpsert: Task[] = toImport.map((r, i) => {
-      let status = r.mappedStatus;
-      if (r.isNewBucket) {
-        if (createNewBuckets) {
-          if (!createdBuckets.has(r.bucket)) {
-            addStage(r.bucket, "#0ea5e9");
-            createdBuckets.add(r.bucket);
-          }
-          status = r.bucket;
-        } else {
-          status = fallbackStage;
-        }
-      }
-      const assignees = r.assigneeNames.map(resolvePersonId);
-      return {
-        id: r.existingId || `t${Date.now()}-${i}`,
-        title: r.title,
-        projectCode,
-        phaseId: phaseId || undefined,
-        docType: r.docType,
-        sandechCode: r.sandechCode,
-        plannerTaskId: r.plannerTaskId,
-        gedeUrl: r.gedeUrl,
-        folderPath: r.folderPath,
-        startDate: r.startDate,
-        dueDate: r.dueDate,
-        status,
-        priority: r.priority,
-        notes: r.notes,
-        assignees: assignees.length ? assignees : [personCache[0]?.id ?? "p1"],
-        checklist: r.checklist,
-      };
+    const colIdx = new Map<string, number>();
+    found.headers.forEach((h, idx) => {
+      const key = norm(h);
+      if (key && !colIdx.has(key)) colIdx.set(key, idx);
     });
 
-    upsertManyTasks(tasksToUpsert);
-    toast.success(`${tasksToUpsert.length} documento(s) importado(s) do Planner!`);
+    const get = (cells: string[], ...names: string[]) => {
+      for (const n of names) {
+        const idx = colIdx.get(norm(n));
+        if (idx !== undefined && cells[idx]) return cells[idx]!.trim();
+      }
+      return "";
+    };
+
+    const rawGet = (rawRow: unknown[], ...names: string[]): unknown => {
+      for (const n of names) {
+        const idx = colIdx.get(norm(n));
+        if (idx !== undefined && rawRow[idx] !== undefined && rawRow[idx] !== "") return rawRow[idx];
+      }
+      return "";
+    };
+
+    const parsed: ParsedRow[] = [];
+    for (let r = found.headerIndex + 1; r < matrix.length; r++) {
+      const rawRow = matrix[r] ?? [];
+      const cells = rawRow.map((c) => String(c ?? "").trim());
+      if (cells.every((c) => !c)) continue;
+      if (isStopRow(cells)) break;
+
+      const titleRaw = get(cells, "Nome da tarefa", "Task Name", "Título", "Title");
+      if (!titleRaw) continue;
+
+      const plannerTaskId = get(cells, "Identificação da tarefa", "ID da tarefa", "Task ID") || undefined;
+      const categoryRaw = get(cells, "Categoria", "Nome do bucket", "Bucket Name", "Bucket");
+      const statusRaw = get(cells, "Status", "Progresso", "Progress");
+      const priorityRaw = get(cells, "Prioridade", "Priority");
+      const assignedRaw = get(cells, "Atribuído a", "Assigned To");
+      const labelsRaw = get(cells, "Rótulos", "Labels");
+      const notesRaw = get(cells, "Notas", "Descrição", "Description", "Notes");
+      const checklistRaw = get(cells, "Itens da lista de verificação", "Checklist Items");
+
+      const bracketMatch = titleRaw.match(/^\[([A-Za-z0-9_-]{2,8})\]\s*(.+)$/);
+      const { docType: labelDocType, stageName } = parseLabels(labelsRaw);
+      const docType = bracketMatch?.[1]?.toUpperCase() ?? labelDocType ?? "Card Padrão";
+      const cleanTitle = (bracketMatch?.[2] ?? titleRaw).trim();
+
+      const extracted = extractNotesFields(notesRaw);
+      const catInfo = parseCategory(categoryRaw);
+
+      let mappedStatus = "Elaboração";
+      const sNorm = norm(statusRaw);
+      if (sNorm.includes("concluid") || sNorm.includes("completed")) mappedStatus = "Aprovado";
+      else if (stageName) mappedStatus = stageName;
+      else if (categoryRaw && !catInfo.company) {
+        const existingStage = stages.find((s) => norm(s.name) === norm(categoryRaw));
+        if (existingStage) mappedStatus = existingStage.name;
+      }
+
+      const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+      const checklist: ChecklistItem[] = checklistRaw
+        .split(/[;\n\r]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((text, idx) => ({ id: `imp-${r}-${idx}`, text, done: false }));
+
+      const isDuplicate = tasks.some(
+        (t) =>
+          (plannerTaskId && t.plannerTaskId === plannerTaskId) ||
+          (extracted.sandechCode && t.sandechCode === extracted.sandechCode && t.title.toLowerCase() === cleanTitle.toLowerCase()),
+      );
+
+      parsed.push({
+        rowKey: `${r}-${plannerTaskId ?? cleanTitle}`,
+        selected: true,
+        plannerTaskId,
+        title: cleanTitle,
+        docType,
+        sandechCode: extracted.sandechCode,
+        clientCode: extracted.clientCode,
+        gedeUrl: extracted.gedeUrl,
+        folderPath: extracted.folderPath,
+        categoryRaw,
+        inferredCompany: catInfo.company,
+        inferredProjectCode: catInfo.projectCode,
+        inferredProjectName: catInfo.projectName,
+        status: mappedStatus,
+        priority: parsePriority(priorityRaw),
+        assigneeNames,
+        startDate: parseExcelDate(rawGet(rawRow, "Data de início", "Start Date")) || undefined,
+        dueDate: parseExcelDate(rawGet(rawRow, "Data de conclusão", "Due Date")) || new Date().toISOString().slice(0, 10),
+        notes: notesRaw || undefined,
+        checklist,
+        isDuplicate,
+      });
+    }
+
+    setRows(parsed);
+    toast.success(`${parsed.length} tarefa(s) lida(s) da planilha`);
+  };
+
+  const handleImport = () => {
+    const selected = rows.filter((r) => r.selected);
+    if (selected.length === 0) {
+      toast.error("Selecione ao menos uma tarefa");
+      return;
+    }
+
+    const personMap = new Map(people.map((p) => [p.name.toLowerCase(), p.id]));
+    const companyMap = new Map(companies.map((c) => [c.name.toLowerCase(), c.id]));
+    const stageSet = new Set(stages.map((s) => s.name.toLowerCase()));
+
+    const toUpsert: Task[] = [];
+    let skippedDup = 0;
+
+    for (const r of selected) {
+      const existing = tasks.find(
+        (t) =>
+          (r.plannerTaskId && t.plannerTaskId === r.plannerTaskId) ||
+          (r.sandechCode && t.sandechCode === r.sandechCode && t.title.toLowerCase() === r.title.toLowerCase()),
+      );
+      if (existing && !updateDuplicates) {
+        skippedDup++;
+        continue;
+      }
+
+      // Resolve project & company
+      let projectCode = targetProjectCode || "IMP";
+      if (autoFromCategory && r.inferredProjectCode) {
+        let cid = targetCompanyId;
+        if (r.inferredCompany) {
+          const foundCid = companyMap.get(r.inferredCompany.toLowerCase());
+          if (foundCid) cid = foundCid;
+          else {
+            cid = addCompany(r.inferredCompany);
+            companyMap.set(r.inferredCompany.toLowerCase(), cid);
+          }
+        }
+        if (cid) {
+          addParentProject({
+            code: r.inferredProjectCode,
+            name: r.inferredProjectName || r.inferredProjectCode,
+            companyId: cid,
+          });
+          projectCode = r.inferredProjectCode;
+        }
+      }
+
+      // Resolve stage
+      if (createMissingStages && !stageSet.has(r.status.toLowerCase())) {
+        addStage(r.status, "#64748b");
+        stageSet.add(r.status.toLowerCase());
+      }
+
+      // Resolve assignees
+      const assigneeIds: string[] = [];
+      for (const name of r.assigneeNames) {
+        const key = name.toLowerCase();
+        let pid = personMap.get(key);
+        if (!pid) {
+          const created = addPerson(name, "Colaborador");
+          pid = created.id;
+          personMap.set(key, pid);
+        }
+        assigneeIds.push(pid);
+      }
+
+      const nextTask: Task = {
+        id: existing?.id ?? `imp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        projectCode,
+        phaseId: targetPhaseId !== "none" ? targetPhaseId : existing?.phaseId,
+        docType: r.docType,
+        title: r.title,
+        sandechCode: r.sandechCode ?? existing?.sandechCode,
+        clientCode: r.clientCode ?? existing?.clientCode,
+        plannerTaskId: r.plannerTaskId ?? existing?.plannerTaskId,
+        gedeUrl: r.gedeUrl || existing?.gedeUrl || "",
+        folderPath: r.folderPath ?? existing?.folderPath,
+        status: r.status,
+        priority: r.priority,
+        assignees: assigneeIds.length > 0 ? assigneeIds : (existing?.assignees ?? []),
+        startDate: r.startDate ?? existing?.startDate,
+        dueDate: r.dueDate || existing?.dueDate || new Date().toISOString().slice(0, 10),
+        revision: existing?.revision ?? "0",
+        notes: r.notes ?? existing?.notes ?? "",
+        checklist: r.checklist.length > 0 ? r.checklist : existing?.checklist,
+        showChecklistOnCard: r.checklist.length > 0 ? true : existing?.showChecklistOnCard,
+        history: existing?.history,
+      };
+      toUpsert.push(nextTask);
+    }
+
+    if (toUpsert.length > 0) upsertManyTasks(toUpsert);
+    toast.success(`${toUpsert.length} tarefa(s) importada(s)${skippedDup ? ` (${skippedDup} duplicada(s) ignorada(s))` : ""}`);
+    onClose();
     setRows([]);
     setFileName("");
-    onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Upload className="h-4 w-4" />Importar Planilha do Microsoft Planner (.xlsx)</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5 text-primary" />Importar Planilha do Microsoft Planner (.xlsx)</DialogTitle>
+          <DialogDescription>Compatível com exportação direta do Microsoft Teams / Planner. Extrai categorias, rótulos, responsáveis, checklists, links GED e caminhos.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label>Empresa</Label>
-              <Select value={companyId} onValueChange={(v) => { setCompanyId(v); setProjectCode(parentProjects.find((p) => p.companyId === v)?.code ?? ""); setPhaseId(""); }}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+        <div className="space-y-4 py-2">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-4">
+            <Label htmlFor="planner-xlsx" className="cursor-pointer">
+              <span className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                <Upload className="h-4 w-4" />Selecionar arquivo .xlsx
+              </span>
+              <Input
+                id="planner-xlsx"
+                type="file"
+                accept=".xlsx,.xls"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleFile(f);
+                }}
+              />
+            </Label>
+            <span className="text-sm text-muted-foreground">{fileName || "Nenhum arquivo selecionado"}</span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label>Empresa padrão (fallback)</Label>
+              <Select value={targetCompanyId} onValueChange={(v) => { setTargetCompanyId(v); setTargetProjectCode(""); setTargetPhaseId("none"); }}>
+                <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
                 <SelectContent>{companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label>Projeto Mãe</Label>
-              <Select value={projectCode} onValueChange={(v) => { setProjectCode(v); setPhaseId(""); }}>
-                <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                <SelectContent>{companyProjects.map((p) => <SelectItem key={p.code} value={p.code}>{p.code} · {p.name}</SelectItem>)}</SelectContent>
+            <div className="space-y-1">
+              <Label>Projeto padrão (fallback)</Label>
+              <Select value={targetProjectCode} onValueChange={(v) => { setTargetProjectCode(v); setTargetPhaseId("none"); }}>
+                <SelectTrigger><SelectValue placeholder="Projeto" /></SelectTrigger>
+                <SelectContent>{availableProjects.map((p) => <SelectItem key={p.id} value={p.code}>{p.code} · {p.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label>Fase</Label>
-              <Select value={phaseId || "__none__"} onValueChange={(v) => setPhaseId(v === "__none__" ? "" : v)}>
+            <div className="space-y-1">
+              <Label>Fase (opcional)</Label>
+              <Select value={targetPhaseId} onValueChange={setTargetPhaseId}>
                 <SelectTrigger><SelectValue placeholder="Sem fase" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__none__">Sem fase</SelectItem>
+                  <SelectItem value="none">Sem fase específica</SelectItem>
                   {availablePhases.map((ph) => <SelectItem key={ph.id} value={ph.id}>{ph.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Label htmlFor="planner-xlsx" className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-primary/50 bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10">
-              <Upload className="h-4 w-4" />
-              {fileName || "Selecionar arquivo .xlsx do Planner"}
-            </Label>
-            <Input id="planner-xlsx" type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }} />
-
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox checked={createNewBuckets} onCheckedChange={(c) => setCreateNewBuckets(!!c)} />
-              Criar colunas no Kanban para buckets novos
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <Checkbox checked={autoFromCategory} onCheckedChange={(c) => setAutoFromCategory(Boolean(c))} />
+              Criar/vincular Empresa e Projeto pela coluna Categoria
             </label>
-
-            <div className="ml-auto flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Duplicadas:</span>
-              <Select value={duplicateMode} onValueChange={(v) => setDuplicateMode(v as "update" | "skip")}>
-                <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="update">Atualizar existentes</SelectItem>
-                  <SelectItem value="skip">Ignorar duplicadas</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <label className="flex items-center gap-2">
+              <Checkbox checked={updateDuplicates} onCheckedChange={(c) => setUpdateDuplicates(Boolean(c))} />
+              Atualizar tarefas duplicadas
+            </label>
+            <label className="flex items-center gap-2">
+              <Checkbox checked={createMissingStages} onCheckedChange={(c) => setCreateMissingStages(Boolean(c))} />
+              Criar etapas novas automaticamente
+            </label>
           </div>
 
           {rows.length > 0 && (
-            <div className="max-h-80 overflow-auto rounded-lg border border-border">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-muted text-left text-muted-foreground">
+            <div className="max-h-72 overflow-auto rounded-lg border border-border">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-muted/90 font-semibold">
                   <tr>
-                    <th className="p-2"><CheckSquare className="h-3.5 w-3.5" /></th>
-                    <th className="p-2">Tipo</th>
+                    <th className="p-2 w-8">
+                      <Checkbox
+                        checked={rows.every((r) => r.selected)}
+                        onCheckedChange={(c) => setRows((rs) => rs.map((r) => ({ ...r, selected: Boolean(c) })))}
+                      />
+                    </th>
                     <th className="p-2">Título</th>
-                    <th className="p-2">Código SANDECH</th>
-                    <th className="p-2">Etapa / Bucket</th>
-                    <th className="p-2">Prazo</th>
+                    <th className="p-2">Categoria / Projeto</th>
+                    <th className="p-2">Disciplina</th>
+                    <th className="p-2">Etapa</th>
+                    <th className="p-2">SANDECH</th>
                     <th className="p-2">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {rows.map((r, idx) => (
-                    <tr key={r.key} className={!r.selected ? "opacity-50" : undefined}>
+                  {rows.map((r, i) => (
+                    <tr key={r.rowKey} className="hover:bg-muted/30">
                       <td className="p-2">
-                        <Checkbox checked={r.selected} onCheckedChange={(c) => setRows((prev) => prev.map((x, i) => (i === idx ? { ...x, selected: !!c } : x)))} />
+                        <Checkbox
+                          checked={r.selected}
+                          onCheckedChange={(c) => setRows((rs) => rs.map((x, idx) => (idx === i ? { ...x, selected: Boolean(c) } : x)))}
+                        />
                       </td>
-                      <td className="p-2 font-mono font-semibold">[{r.docType}]</td>
-                      <td className="max-w-[240px] truncate p-2 font-medium">{r.title}</td>
-                      <td className="p-2 font-mono">{r.sandechCode || "—"}</td>
-                      <td className="p-2">{r.mappedStatus}{r.isNewBucket && createNewBuckets ? " (nova)" : ""}</td>
-                      <td className="p-2">{r.dueDate}</td>
+                      <td className="p-2 font-medium max-w-[240px] truncate">{r.title}</td>
+                      <td className="p-2 text-muted-foreground">{r.inferredProjectCode ?? r.categoryRaw ?? "—"}</td>
+                      <td className="p-2">{r.docType}</td>
+                      <td className="p-2">{r.status}</td>
+                      <td className="p-2 font-mono">{r.sandechCode ?? "—"}</td>
                       <td className="p-2">
                         {r.isDuplicate ? (
                           <span className="inline-flex items-center gap-1 text-amber-600"><AlertCircle className="h-3 w-3" />Duplicada</span>
                         ) : (
-                          <span className="text-emerald-600">Nova</span>
+                          <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-3 w-3" />Nova</span>
                         )}
                       </td>
                     </tr>
@@ -326,9 +520,9 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button type="button" disabled={selectedRows.length === 0} onClick={confirmImport}>
-            Importar {selectedRows.length} tarefa(s)
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button onClick={handleImport} disabled={rows.filter((r) => r.selected).length === 0}>
+            Importar {rows.filter((r) => r.selected).length} tarefa(s)
           </Button>
         </DialogFooter>
       </DialogContent>

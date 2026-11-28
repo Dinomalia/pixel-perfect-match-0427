@@ -1,4 +1,5 @@
-import { Building2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Tag, Users, Briefcase } from "lucide-react";
+import { Building2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Square, Tag, Users, Briefcase } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { docLabel, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
@@ -34,7 +35,7 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
 }
 
 export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
-  const { companyOf, projects, tasks, phaseOf, stages } = useTasks();
+  const { companyOf, projects, tasks, phaseOf, stages, activeTimer, startTimer, stopTimer } = useTasks();
   if (!initial) return null;
   const task = tasks.find((x) => x.id === initial.id) ?? initial;
   const project = projects.find((p) => p.code === task.projectCode);
@@ -54,7 +55,24 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
             </p>
             <div className="flex items-start justify-between gap-3">
               <DialogTitle className="text-lg leading-snug">{task.title}</DialogTitle>
-              <Button size="sm" variant="outline" className="shrink-0" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant={activeTimer?.taskId === task.id ? "destructive" : "outline"}
+                  onClick={() => {
+                    if (activeTimer?.taskId === task.id) {
+                      const log = stopTimer(task.assignees[0]);
+                      if (log) toast.success(`${log.hours.toFixed(2)}h registradas no histórico!`);
+                    } else {
+                      startTimer(task.id);
+                      toast.info("Cronômetro iniciado");
+                    }
+                  }}
+                >
+                  {activeTimer?.taskId === task.id ? <><Square className="h-3 w-3 fill-current" />Parar</> : <><Play className="h-3.5 w-3.5" />Iniciar</>}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(task)}</span>

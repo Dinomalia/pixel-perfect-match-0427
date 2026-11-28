@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Layers, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Layers, Play, Plus, ShieldAlert, Square, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,8 +13,8 @@ import { NewRevisionDialog, RevisionSelect, confirmDeleteRevision } from "./Revi
 export type GroupBy = "status" | "person" | "project";
 type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; items: Task[] };
 
-export function KanbanView({ groupBy, onEdit, onNew }: { groupBy: GroupBy; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
-  const { filtered, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework } = useTasks();
+export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; me?: string; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
+  const { filtered, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, activeTimer, startTimer, stopTimer } = useTasks();
   const [over, setOver] = useState<string | null>(null);
   const [revTask, setRevTask] = useState<Task | null>(null);
   const [viewTask, setViewTask] = useState<Task | null>(null);
@@ -117,6 +118,25 @@ export function KanbanView({ groupBy, onEdit, onNew }: { groupBy: GroupBy; onEdi
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
                   <div className="flex items-center gap-1.5"><GedeLink url={t.gedeUrl} /><FolderCopy path={t.folderPath} /><DueDate task={t} /></div>
                   <div className="flex items-center gap-1">
+                    <Button
+                      size="icon"
+                      variant={activeTimer?.taskId === t.id ? "destructive" : "ghost"}
+                      className="h-7 w-7"
+                      title={activeTimer?.taskId === t.id ? "Parar e salvar horas" : "Iniciar contagem de horas"}
+                      aria-label={activeTimer?.taskId === t.id ? "Parar cronômetro" : "Iniciar cronômetro"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (activeTimer?.taskId === t.id) {
+                          const log = stopTimer(me);
+                          if (log) toast.success(`${log.hours.toFixed(2)}h registradas!`);
+                        } else {
+                          startTimer(t.id);
+                          toast.info("Cronômetro iniciado");
+                        }
+                      }}
+                    >
+                      {activeTimer?.taskId === t.id ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3.5 w-3.5" />}
+                    </Button>
                     <Button size="icon" variant="ghost" className={cn("h-7 w-7", qr && "bg-status-rework/15 text-status-rework")} title={qr ? "Remover Retrabalho Qualidade" : "Registrar Retrabalho Qualidade"} aria-label="Registrar Retrabalho Qualidade" aria-pressed={qr} onClick={(e) => { e.stopPropagation(); toggleQualityRework(t.id); }}><ShieldAlert className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={(e) => { e.stopPropagation(); setViewTask(null); setRevTask(t); }}><Layers className="h-3 w-3" />Nova Rev</Button>
                     <Avatars ids={t.assignees} />
