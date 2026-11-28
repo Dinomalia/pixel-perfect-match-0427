@@ -123,10 +123,10 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const filteredPhases = selectedParent
     ? projectPhases.filter((ph) => ph.parentProjectId === selectedParent.id)
     : projectPhases.filter((ph) => {
-        if (filters.company === "all") return true;
-        const pp = parentProjects.find((p) => p.id === ph.parentProjectId);
-        return pp?.companyId === filters.company;
-      });
+      if (filters.company === "all") return true;
+      const pp = parentProjects.find((p) => p.id === ph.parentProjectId);
+      return pp?.companyId === filters.company;
+    });
 
   return (
     <div className="min-h-screen w-full bg-background">
@@ -149,7 +149,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <SelectTrigger className="ml-auto w-44 border-navy-foreground/20 bg-navy-foreground/10 text-navy-foreground" aria-label="Usuário atual"><SelectValue /></SelectTrigger>
             <SelectContent>{people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}<SelectSeparator /><SelectItem value="__add" className="text-primary"><span className="inline-flex items-center gap-1.5"><UserPlus className="h-3.5 w-3.5" />Adicionar colaborador</span></SelectItem></SelectContent>
           </Select>
-          <Popover open={notifyOpen} onOpenChange={setNotifyOpen}>
+          <Popover open={notifyOpen} onOpenChange={(o) => { if (!o && (viewing || open)) return; setNotifyOpen(o); }}>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
@@ -166,7 +166,12 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 )}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 p-0">
+            <PopoverContent
+              align="end"
+              className="w-80 p-0"
+              onInteractOutside={(e) => { if (viewing || open) e.preventDefault(); }}
+              onFocusOutside={(e) => { if (viewing || open) e.preventDefault(); }}
+            >
               <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Atrasados · {currentPerson?.name.split(" ")[0] ?? "Colaborador"}
@@ -185,7 +190,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                       <li key={t.id}>
                         <button
                           type="button"
-                          onClick={() => { setNotifyOpen(false); setViewing(t); }}
+                          onClick={() => setViewing(t)}
                           className="flex w-full items-start justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-muted/50"
                         >
                           <div className="min-w-0 flex-1">
@@ -220,7 +225,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                     <li key={t.id} className="flex items-center gap-1 pr-2 hover:bg-muted/50">
                       <button
                         type="button"
-                        onClick={() => { setNotifyOpen(false); setViewing(t); }}
+                        onClick={() => setViewing(t)}
                         className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3.5 py-2 text-left transition"
                       >
                         <div className="min-w-0 flex-1">
@@ -341,7 +346,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                   onClick={() => {
                     setHideRevisions((prev) => {
                       const next = !prev;
-                      try { localStorage.setItem("projecthub-hide-revisions", next ? "1" : "0"); } catch {}
+                      try { localStorage.setItem("projecthub-hide-revisions", next ? "1" : "0"); } catch { }
                       return next;
                     });
                   }}

@@ -79,6 +79,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [weekOffset, setWeekOffset] = useState(0);
   const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "critical" | "soon" | "action">("all");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState("");
   const [editHours, setEditHours] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [nowTime, setNowTime] = useState(() => new Date());
@@ -488,7 +489,14 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       {isEditing ? (
                         <div className="space-y-1.5">
                           <p className="truncate font-medium">{titleLabel}</p>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Input
+                              type="date"
+                              className="h-7 w-32 text-xs"
+                              value={editDate}
+                              onChange={(e) => setEditDate(e.target.value)}
+                              aria-label="Editar data"
+                            />
                             <Input
                               type="number"
                               step="0.25"
@@ -500,7 +508,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                               aria-label="Editar horas"
                             />
                             <Input
-                              className="h-7 flex-1 text-xs"
+                              className="h-7 min-w-[110px] flex-1 text-xs"
                               placeholder="Observação"
                               value={editNotes}
                               onChange={(e) => setEditNotes(e.target.value)}
@@ -513,14 +521,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                               className="h-7 w-7 text-emerald-600"
                               aria-label="Salvar horas"
                               onClick={() => {
+                                if (!editDate) {
+                                  toast.error("Informe uma data válida");
+                                  return;
+                                }
                                 const h = Number(editHours.replace(",", "."));
                                 if (!Number.isFinite(h) || h <= 0 || h > 24) {
                                   toast.error("Informe horas válidas (0.01 a 24)");
                                   return;
                                 }
-                                updateTimeLog(l.id, { hours: Math.round(h * 100) / 100, notes: editNotes.trim() || undefined });
+                                updateTimeLog(l.id, { workDate: editDate, hours: Math.round(h * 100) / 100, notes: editNotes.trim() || undefined });
                                 setEditingLogId(null);
-                                toast.success("Horas atualizadas!");
+                                toast.success("Lançamento atualizado!");
                               }}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -545,6 +557,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                               aria-label="Editar lançamento"
                               onClick={() => {
                                 setEditingLogId(l.id);
+                                setEditDate(l.workDate);
                                 setEditHours(String(l.hours));
                                 setEditNotes(l.notes ?? "");
                               }}
