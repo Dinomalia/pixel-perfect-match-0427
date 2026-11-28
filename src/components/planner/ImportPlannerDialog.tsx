@@ -456,10 +456,12 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     let skippedDup = 0;
 
     for (const r of selected) {
+      const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
       const existing = tasks.find(
         (t) =>
           (r.plannerTaskId && t.plannerTaskId === r.plannerTaskId) ||
-          (r.sandechCode && t.sandechCode === r.sandechCode && t.title.toLowerCase() === r.title.toLowerCase()),
+          (r.sandechCode && t.sandechCode === r.sandechCode && norm(t.title) === norm(r.title)) ||
+          (t.projectCode.toUpperCase() === resolvedProj && norm(t.title) === norm(r.title)),
       );
       if (existing && !updateDuplicates) {
         skippedDup++;

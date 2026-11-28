@@ -62,7 +62,7 @@ export const Route = createFileRoute("/")({
 type View = "home" | "kanban" | "dashboard" | "timeline" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
-  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
   const [selectedMe, setSelectedMe] = useState<string | null>(() => {
@@ -433,6 +433,33 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                   <Upload className="mr-1.5 h-4 w-4" />Importar Planner
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Remover cards duplicados do Kanban"
+                  onClick={() => {
+                    const n = deduplicateTasks();
+                    if (n > 0) toast.success(`${n} card(s) duplicado(s) removido(s) para a Lixeira`);
+                    else toast.info("Nenhum card duplicado encontrado");
+                  }}
+                >
+                  Limpar duplicados
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  title="Mover todos os cards do Kanban para a Lixeira"
+                  onClick={() => {
+                    if (tasks.length === 0) { toast.info("O Kanban já está vazio"); return; }
+                    if (window.confirm(`Deseja mover todos os ${tasks.length} card(s) do Kanban para a Lixeira?`)) {
+                      clearKanban();
+                      toast.success("Kanban limpo! Cards movidos para a Lixeira.");
+                    }
+                  }}
+                >
+                  <Trash2 className="mr-1.5 h-4 w-4" />Limpar Kanban
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setStagesOpen(true)}>
                   <SlidersHorizontal className="mr-1.5 h-4 w-4" />Etapas

@@ -362,6 +362,8 @@ type Ctx = {
   setFilters: (f: Partial<Filters>) => void;
   upsertTask: (task: Task) => void;
   upsertManyTasks: (incoming: Task[]) => void;
+  deduplicateTasks: () => number;
+  clearKanban: () => void;
   deleteTask: (id: string) => void;
   deleteRevision: (taskId: string, rev: string | null) => void;
   trash: TrashItem[];
@@ -695,13 +697,48 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     upsertManyTasks: (incoming) => setTasks((ts) => {
       const next = [...ts];
+      const normKey = (p: string, t: string) => `${p.trim().toUpperCase()}::${t.trim().toLowerCase()}`;
       for (const item of incoming) {
-        const idx = next.findIndex((x) => x.id === item.id || (item.plannerTaskId && x.plannerTaskId === item.plannerTaskId));
+        const itemKey = normKey(item.projectCode, item.title);
+        const idx = next.findIndex((x) =>
+          !x.deletedAt && (
+            x.id === item.id ||
+            (item.plannerTaskId && x.plannerTaskId === item.plannerTaskId) ||
+            (item.sandechCode && x.sandechCode === item.sandechCode && x.title.trim().toLowerCase() === item.title.trim().toLowerCase()) ||
+            normKey(x.projectCode, x.title) === itemKey
+          ),
+        );
         if (idx >= 0) next[idx] = updateRevision(next[idx]!, { ...next[idx]!, ...item, id: next[idx]!.id });
         else next.push(item);
       }
       return next;
     }),
+    deduplicateTasks: () => {
+      const seenPlanner = new Set<string>();
+      const seenTitleProj = new Set<string>();
+      const dupIds = new Set<string>();
+      for (const t of allTasks) {
+        if (t.deletedAt) continue;
+        const tpKey = `${t.projectCode.trim().toUpperCase()}::${t.title.trim().toLowerCase()}`;
+        const dupByPlanner = t.plannerTaskId ? seenPlanner.has(t.plannerTaskId) : false;
+        const dupByTitleProj = seenTitleProj.has(tpKey);
+        if (dupByPlanner || dupByTitleProj) {
+          dupIds.add(t.id);
+        } else {
+          if (t.plannerTaskId) seenPlanner.add(t.plannerTaskId);
+          seenTitleProj.add(tpKey);
+        }
+      }
+      if (dupIds.size > 0) {
+        const d = now();
+        setTasks((ts) => ts.map((t) => (dupIds.has(t.id) ? { ...t, deletedAt: d } : t)));
+      }
+      return dupIds.size;
+    },
+    clearKanban: () => {
+      const d = now();
+      setTasks((ts) => ts.map((t) => (t.deletedAt ? t : { ...t, deletedAt: d })));
+    },
     deleteTask: (id) => {
       const x = allTasks.find((t) => t.id === id);
       if (!x) return;
