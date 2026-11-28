@@ -41,11 +41,10 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
       };
     });
   } else if (groupBy === "person") {
-    const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => t.assignees.length === 0));
+    const peopleIds = new Set(people.map((p) => p.id));
+    const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => !t.assignees.some((id) => peopleIds.has(id))));
     cols = [
-      ...(unassignedItems.length > 0
-        ? [{ key: UNASSIGNED, title: "Desalocados", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems }]
-        : []),
+      { key: UNASSIGNED, title: "Desalocados", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems },
       ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
     ];
   } else {
