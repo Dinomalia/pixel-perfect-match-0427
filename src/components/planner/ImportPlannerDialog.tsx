@@ -32,6 +32,9 @@ interface ParsedRow {
   notes?: string | undefined;
   checklist: ChecklistItem[];
   subtags: string[];
+  revision?: string | undefined;
+  qualityRework?: number | undefined;
+  qualityReworkNote?: string | undefined;
   completedAt?: string | undefined;
   isDuplicate: boolean;
 }
@@ -55,7 +58,7 @@ const STAGE_LABEL_MAP: Record<string, string> = {
 };
 
 function norm(s: string): string {
-  return s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return s.trim().replace(/\s+/g, " ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 function parseExcelDate(val: unknown): string {
@@ -144,13 +147,32 @@ function extractNotesFields(notes: string) {
   };
 }
 
-function findHeaderRow(rows: unknown[][]): { headerIndex: number; headers: string[] } | null {
-  for (let i = 0; i < rows.length; i++) {
+type ImportFormat = "planner" | "kanban";
+
+function findHeaderRow(rows: unknown[][]): { headerIndex: number; headers: string[]; format: ImportFormat } | null {
+  const limit = Math.min(5, rows.length);
+  for (let i = 0; i < limit; i++) {
     const row = rows[i] ?? [];
     const cells = row.map((c) => String(c ?? "").trim());
     const joined = cells.map(norm);
-    if (joined.includes("identificacao da tarefa") || joined.includes("nome da tarefa") || joined.includes("task id") || joined.includes("task name")) {
-      return { headerIndex: i, headers: cells };
+    if (
+      joined.includes("identificacao da tarefa") ||
+      joined.includes("id da tarefa") ||
+      joined.includes("nome da tarefa") ||
+      joined.includes("task id") ||
+      joined.includes("task name")
+    ) {
+      return { headerIndex: i, headers: cells, format: "planner" };
+    }
+    const hasTitle = joined.includes("titulo") || joined.includes("title");
+    const hasKanbanCols =
+      joined.includes("empresa") ||
+      joined.includes("projeto") ||
+      joined.includes("prazo") ||
+      joined.includes("colaboradores") ||
+      joined.includes("revisao");
+    if (hasTitle && hasKanbanCols) {
+      return { headerIndex: i, headers: cells, format: "kanban" };
     }
   }
   return null;
@@ -178,6 +200,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
   } = useTasks();
 
   const [fileName, setFileName] = useState("");
+  const [detectedInfo, setDetectedInfo] = useState<{ sheetName: string; format: ImportFormat } | null>(null);
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [targetCompanyId, setTargetCompanyId] = useState<string>(companies[0]?.id ?? "");
   const [targetProjectCode, setTargetProjectCode] = useState<string>(parentProjects[0]?.code ?? "");
@@ -207,26 +230,34 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
 
     const orderedSheets = [
       ...wb.SheetNames.filter((s) => norm(s) === "dados consolidados"),
+      ...wb.SheetNames.filter((s) => norm(s) === "kanban"),
       ...wb.SheetNames.filter((s) => norm(s) === "tarefas"),
-      ...wb.SheetNames.filter((s) => norm(s) !== "dados consolidados" && norm(s) !== "tarefas"),
+      ...wb.SheetNames.filter((s) => {
+        const n = norm(s);
+        return n !== "dados consolidados" && n !== "kanban" && n !== "tarefas";
+      }),
     ];
 
     let matrix: unknown[][] = [];
-    let found: { headerIndex: number; headers: string[] } | null = null;
+    let found: { headerIndex: number; headers: string[]; format: ImportFormat } | null = null;
+    let foundSheet = "";
     for (const sName of orderedSheets) {
       const m = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sName]!, { header: 1, defval: "" });
       const f = findHeaderRow(m);
       if (f) {
         matrix = m;
         found = f;
+        foundSheet = sName;
         break;
       }
     }
 
     if (!found) {
-      toast.error("Cabeçalho do Planner não encontrado (esperado: Identificação da tarefa / Nome da tarefa)");
+      setDetectedInfo(null);
+      toast.error("Cabeçalho não encontrado em nenhuma aba (esperado formato Microsoft Planner ou Kanban exportado)");
       return;
     }
+    setDetectedInfo({ sheetName: foundSheet, format: found.format });
 
     const colIdx = new Map<string, number>();
     found.headers.forEach((h, idx) => {
@@ -255,17 +286,82 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const rawRow = matrix[r] ?? [];
       const cells = rawRow.map((c) => String(c ?? "").trim());
       if (cells.every((c) => !c)) continue;
-      if (isStopRow(cells)) break;
+      if (found.format === "planner" && isStopRow(cells)) break;
+
+      if (found.format === "kanban") {
+        const titleRaw = get(cells, "Título", "Title", "Nome da tarefa");
+        if (!titleRaw) continue;
+        const empresaRaw = get(cells, "Empresa", "Cliente", "Company");
+        const projetoRaw = get(cells, "Projeto", "Project");
+        const tipoRaw = get(cells, "Tipo", "Disciplina", "DocType") || "Card Padrão";
+        const revisaoRaw = get(cells, "Revisão", "Rev", "Revision") || undefined;
+        const statusRaw = get(cells, "Status", "Etapa");
+        const priorityRaw = get(cells, "Prioridade", "Priority");
+        const dueDate = parseExcelDate(rawGet(rawRow, "Prazo", "Due Date", "Data de conclusão")) || new Date().toISOString().slice(0, 10);
+        const assignedRaw = get(cells, "Colaboradores", "Responsáveis", "Atribuído a");
+        const reworkRaw = get(cells, "Retrabalho Qualidade", "Retrabalho");
+        const reworkNote = get(cells, "Motivo Retrabalho", "Motivos") || undefined;
+        const gedeUrl = get(cells, "Link GED", "GED");
+        const folderPath = get(cells, "Pasta de Rede", "Caminho da pasta", "Caminho") || undefined;
+        const notesRaw = get(cells, "Observações", "Notas", "Descrição") || undefined;
+        const sandechCode = get(cells, "Código SANDECH", "Codigo SANDECH") || undefined;
+        const clientCode = get(cells, "Código Cliente", "Codigo Cliente") || undefined;
+
+        const projParts = projetoRaw.split(/\s*[·-]\s*/);
+        const inferredProjectCode = (projParts[0] || projetoRaw || "").trim().toUpperCase() || undefined;
+        const inferredProjectName = (projParts.slice(1).join(" - ") || projetoRaw || "").trim() || undefined;
+        const qualityRework = /^(sim|yes|true|1)$/i.test(reworkRaw) ? 1 : Number(reworkRaw) > 0 ? Number(reworkRaw) : undefined;
+
+        const mappedStatus = STAGE_LABEL_MAP[norm(statusRaw)] ?? (statusRaw || "Elaboração");
+        const completedAt = norm(mappedStatus) === "aprovado" ? new Date().toISOString() : undefined;
+        const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+
+        const isDuplicate = tasks.some(
+          (t) =>
+            (sandechCode && t.sandechCode === sandechCode && t.title.toLowerCase() === titleRaw.toLowerCase()) ||
+            (inferredProjectCode && t.projectCode === inferredProjectCode && t.title.toLowerCase() === titleRaw.toLowerCase()),
+        );
+
+        parsed.push({
+          rowKey: `kanban-${r}-${titleRaw}`,
+          selected: true,
+          title: titleRaw,
+          docType: tipoRaw,
+          sandechCode,
+          clientCode,
+          gedeUrl,
+          folderPath,
+          categoryRaw: `${empresaRaw}${projetoRaw ? ` · ${projetoRaw}` : ""}`,
+          inferredCompany: empresaRaw ? empresaRaw.toUpperCase() : undefined,
+          inferredProjectCode,
+          inferredProjectName,
+          status: mappedStatus,
+          priority: parsePriority(priorityRaw),
+          assigneeNames,
+          dueDate,
+          notes: notesRaw,
+          checklist: [],
+          subtags: [],
+          revision: revisaoRaw,
+          qualityRework,
+          qualityReworkNote: reworkNote,
+          completedAt,
+          isDuplicate,
+        });
+        continue;
+      }
 
       const titleRaw = get(cells, "Nome da tarefa", "Task Name", "Título", "Title");
       if (!titleRaw) continue;
+
+      const labelsRaw = get(cells, "Rótulos", "Labels");
+      if (labelsRaw.split(/[;,]/).some((lbl) => norm(lbl) === "card padrao")) continue;
 
       const plannerTaskId = get(cells, "Identificação da tarefa", "ID da tarefa", "Task ID") || undefined;
       const categoryRaw = get(cells, "Categoria", "Nome do bucket", "Bucket Name", "Bucket");
       const statusRaw = get(cells, "Status", "Progresso", "Progress");
       const priorityRaw = get(cells, "Prioridade", "Priority");
       const assignedRaw = get(cells, "Atribuído a", "Assigned To");
-      const labelsRaw = get(cells, "Rótulos", "Labels");
       const notesRaw = get(cells, "Notas", "Descrição", "Description", "Notes");
       const checklistRaw = get(cells, "Itens da lista de verificação", "Checklist Items");
       const checklistDoneRaw = get(cells, "Itens concluídos da lista de verificação", "Completed Checklist Items");
@@ -425,8 +521,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         assignees: assigneeIds.length > 0 ? assigneeIds : (existing?.assignees ?? []),
         startDate: r.startDate ?? existing?.startDate,
         dueDate: r.dueDate || existing?.dueDate || new Date().toISOString().slice(0, 10),
-        revision: existing?.revision ?? "0",
+        revision: r.revision ?? existing?.revision ?? "0",
         notes: r.notes ?? existing?.notes ?? "",
+        qualityRework: r.qualityRework ?? existing?.qualityRework,
+        qualityReworkNote: r.qualityReworkNote ?? existing?.qualityReworkNote,
         checklist: r.checklist.length > 0 ? r.checklist : existing?.checklist,
         showChecklistOnCard: r.checklist.length > 0 ? true : existing?.showChecklistOnCard,
         subtags: r.subtags.length > 0 ? r.subtags : existing?.subtags,
@@ -441,6 +539,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     onClose();
     setRows([]);
     setFileName("");
+    setDetectedInfo(null);
   };
 
   return (
@@ -469,6 +568,11 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
               />
             </Label>
             <span className="text-sm text-muted-foreground">{fileName || "Nenhum arquivo selecionado"}</span>
+            {detectedInfo && (
+              <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                Aba: &ldquo;{detectedInfo.sheetName}&rdquo; · Formato: {detectedInfo.format === "planner" ? "Microsoft Planner" : "Kanban Exportado"}
+              </span>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
