@@ -446,6 +446,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const cloudReady = useRef(false);
   const skipNextCloudSave = useRef(false);
   const pendingSave = useRef(false);
+  const inFlightSaves = useRef(0);
+  const lastLocalEditAt = useRef(0);
   const lastCloudJson = useRef("");
   const [filters, setF] = useState<Filters>({ search: "", company: "all", project: "all", phase: "all", person: "all", docType: "all" });
 
@@ -517,9 +519,22 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     });
 
     const syncFromCloud = () => {
-      if (!cloudReady.current || pendingSave.current || cancelled) return;
+      if (
+        !cloudReady.current ||
+        pendingSave.current ||
+        inFlightSaves.current > 0 ||
+        Date.now() - lastLocalEditAt.current < 3000 ||
+        cancelled
+      ) return;
       void loadCloudState().then(({ data, error }) => {
-        if (cancelled || error || !data || pendingSave.current) return;
+        if (
+          cancelled ||
+          error ||
+          !data ||
+          pendingSave.current ||
+          inFlightSaves.current > 0 ||
+          Date.now() - lastLocalEditAt.current < 3000
+        ) return;
         const serialized = JSON.stringify(data);
         if (serialized === lastCloudJson.current) return;
         lastCloudJson.current = serialized;
@@ -553,10 +568,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return;
     }
     pendingSave.current = true;
+    lastLocalEditAt.current = Date.now();
     const timer = setTimeout(() => {
       pendingSave.current = false;
-      lastCloudJson.current = JSON.stringify(payload);
-      void saveCloudState(payload);
+      inFlightSaves.current += 1;
+      lastLocalEditAt.current = Date.now();
+      const serialized = JSON.stringify(payload);
+      void saveCloudState(payload).then(({ error }) => {
+        if (!error) lastCloudJson.current = serialized;
+      }).finally(() => {
+        inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
+      });
     }, 400);
     return () => {
       pendingSave.current = false;
