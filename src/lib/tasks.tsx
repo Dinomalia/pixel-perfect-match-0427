@@ -43,12 +43,18 @@ function normalizeStages(list: Stage[]): Stage[] {
 
 function migrateHoldTasks(list: Task[]): Task[] {
   return list.map((t) => {
+    const history = t.history?.map((h) => {
+      const hs = h.status.trim().toLowerCase();
+      return hs === "hold" || hs === "retrabalho" ? { ...h, status: "Elaboração" } : h;
+    });
     const st = t.status.trim().toLowerCase();
-    if (st !== "hold" && st !== "retrabalho") return t;
+    if (st !== "hold" && st !== "retrabalho") {
+      return history ? { ...t, history } : t;
+    }
     const tag = st === "hold" ? "HOLD" : "Retrabalho";
     const prev = t.subtags ?? [];
     const subtags = prev.some((x) => x.toLowerCase() === tag.toLowerCase()) ? prev : [tag, ...prev];
-    return { ...t, status: "Elaboração", subtags };
+    return { ...t, status: "Elaboração", subtags, ...(history ? { history } : {}) };
   });
 }
 
@@ -294,13 +300,17 @@ const SEED_TASKS_BASE: Task[] = [
 
 const SEED_TASKS: Task[] = SEED_TASKS_BASE.map((x) => {
   if (x.id === "t8") return { ...x, qualityRework: 1 };
-  if (x.id === "t2") return { ...x, folderPath: "\\\\servidor\\projetos\\PRJ-1420\\PID", qualityRework: 1, revision: "B", history: [
-    { rev: "0", status: "Aprovado", assignees: ["p2"], gedeUrl: `${x.gedeUrl}/rev0`, dueDate: "2026-08-10", note: "Emissão inicial.", archivedAt: "2026-08-12", title: x.title },
-    { rev: "A", status: "Retrabalho", assignees: ["p2", "p1"], gedeUrl: `${x.gedeUrl}/revA`, dueDate: "2026-09-15", note: "Inclusão de novas linhas de utilidades.", archivedAt: "2026-09-20", title: x.title },
-  ] };
-  if (x.id === "t4") return { ...x, revision: "1", history: [
-    { rev: "0", status: "Em Aprovação", assignees: ["p4"], gedeUrl: `${x.gedeUrl}/rev0`, dueDate: "2026-09-01", note: "Emissão para comentários.", archivedAt: "2026-09-05", title: x.title },
-  ] };
+  if (x.id === "t2") return {
+    ...x, folderPath: "\\\\servidor\\projetos\\PRJ-1420\\PID", qualityRework: 1, revision: "B", history: [
+      { rev: "0", status: "Aprovado", assignees: ["p2"], gedeUrl: `${x.gedeUrl}/rev0`, dueDate: "2026-08-10", note: "Emissão inicial.", archivedAt: "2026-08-12", title: x.title },
+      { rev: "A", status: "Retrabalho", assignees: ["p2", "p1"], gedeUrl: `${x.gedeUrl}/revA`, dueDate: "2026-09-15", note: "Inclusão de novas linhas de utilidades.", archivedAt: "2026-09-20", title: x.title },
+    ]
+  };
+  if (x.id === "t4") return {
+    ...x, revision: "1", history: [
+      { rev: "0", status: "Em Aprovação", assignees: ["p4"], gedeUrl: `${x.gedeUrl}/rev0`, dueDate: "2026-09-01", note: "Emissão para comentários.", archivedAt: "2026-09-05", title: x.title },
+    ]
+  };
   return x;
 });
 
@@ -431,7 +441,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.people)) { setPeople(d.people); initial.people = d.people; }
         if (Array.isArray(d.customDocTypes)) { setCustomDocTypes(d.customDocTypes); initial.customDocTypes = d.customDocTypes; }
       }
-    } catch {}
+    } catch { }
     setLoaded(true);
 
     const applyRemote = (data: CloudPlannerPayload) => {
@@ -564,7 +574,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  const undoRef = useRef<() => void>(() => {});
+  const undoRef = useRef<() => void>(() => { });
   const value: Ctx & { _undoImpl: () => void } = {
     trash, restore,
     purge: (item) => item.kind === "card" ? setTasks((ts) => ts.filter((x) => x.id !== item.id)) : setRevTrash((r) => r.filter((x) => x.id !== item.id)),

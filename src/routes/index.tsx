@@ -66,7 +66,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [completedOpen, setCompletedOpen] = useState(false);
   const [hideRevisions, setHideRevisions] = useState(() => {
-    try { return typeof localStorage !== "undefined" && localStorage.getItem("projecthub-hide-revisions") === "1"; } catch { return false; }
+    try { return typeof localStorage === "undefined" || localStorage.getItem("projecthub-hide-revisions") !== "0"; } catch { return true; }
   });
   const [editing, setEditing] = useState<Task | null>(null);
   const [viewing, setViewing] = useState<Task | null>(null);

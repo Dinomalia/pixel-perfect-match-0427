@@ -20,12 +20,20 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, onEdit, onNew }: {
   const [revTask, setRevTask] = useState<Task | null>(null);
   const [viewTask, setViewTask] = useState<Task | null>(null);
 
+  const stageNamesSet = new Set(stages.map((s) => s.name));
+
   let cols: Col[];
   if (groupBy === "status") {
-    cols = stages.map((s) => {
+    cols = stages.map((s, idx) => {
       const st = getStatusStyle(s.name, stages);
       const custom = !STATUS_STYLE[s.name] ? s.color : undefined;
-      return { key: s.name, title: s.name, dot: custom ? undefined : st.dot, color: custom, items: activeFiltered.filter((t) => t.status === s.name) };
+      return {
+        key: s.name,
+        title: s.name,
+        dot: custom ? undefined : st.dot,
+        color: custom,
+        items: activeFiltered.filter((t) => (stageNamesSet.has(t.status) ? t.status === s.name : idx === 0)),
+      };
     });
   } else if (groupBy === "person") {
     cols = PEOPLE.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: activeFiltered.filter((t) => t.assignees.includes(p.id)) }));
