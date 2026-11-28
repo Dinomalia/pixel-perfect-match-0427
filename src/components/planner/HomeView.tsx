@@ -77,7 +77,6 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
-  const [showAllOpen, setShowAllOpen] = useState(false);
   const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "critical" | "soon" | "action">("all");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editHours, setEditHours] = useState("");
@@ -96,8 +95,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
   const openMine = mine.filter((t) => !t.completedAt && t.status !== "Aprovado");
-  const openAll = tasks.filter((t) => !t.completedAt && t.status !== "Aprovado");
-  const open = showAllOpen ? openAll : openMine;
+  const open = openMine;
   const critical = open.filter((t) => t.priority === "Crítica" || hasRework(t));
   const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d <= 7; });
   const action = openMine.filter((t) => t.status === "Elaboração" || t.status === "Verificação" || hasRework(t));
@@ -285,7 +283,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              {showAllOpen ? "Documentos em aberto" : "Meus documentos em aberto"} ({queue.length})
+              Meus documentos em aberto ({queue.length})
             </h3>
             {kpiFilter !== "all" && (
               <button
@@ -298,25 +296,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setShowAllOpen(true)}
-                className={cn("rounded px-2.5 py-1 font-medium transition", showAllOpen ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-              >
-                Todos ({openAll.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAllOpen(false)}
-                className={cn("rounded px-2.5 py-1 font-medium transition", !showAllOpen ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-              >
-                Meus ({openMine.length})
-              </button>
-            </div>
-            <div className="flex items-center gap-1">
-              <Button
+          <div className="flex items-center gap-1">
+            <Button
                 type="button"
                 variant="outline"
                 size="icon"
@@ -336,7 +317,6 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
-            </div>
           </div>
         </div>
         {queue.length === 0 ? (
