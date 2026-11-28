@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,8 +28,18 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [offset, setOffset] = useState(0);
   const [zoom, setZoom] = useState<"day" | "week">("day");
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<Task | null>(null);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !detail) setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen, detail]);
 
   const days = zoom === "day" ? 42 : 70;
   const dayWidth = zoom === "day" ? 32 : 18;
@@ -67,7 +77,13 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const todayIdx = differenceInCalendarDays(today, start);
 
   return (
-    <section className="space-y-4" aria-label="Cronograma Gantt">
+    <section
+      className={cn(
+        "space-y-4",
+        fullscreen && "fixed inset-0 z-40 flex flex-col overflow-hidden bg-background p-4 sm:p-6",
+      )}
+      aria-label="Cronograma Gantt"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">Cronograma</h2>
@@ -91,6 +107,15 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
           <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => setOffset((v) => v - 14)}><ChevronLeft /></Button>
           <Button variant="outline" onClick={() => setOffset(0)}>Hoje</Button>
           <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => setOffset((v) => v + 14)}><ChevronRight /></Button>
+          <Button
+            type="button"
+            variant={fullscreen ? "default" : "outline"}
+            size="sm"
+            onClick={() => setFullscreen((f) => !f)}
+            title={fullscreen ? "Sair da tela cheia (Esc)" : "Expandir cronograma em tela cheia"}
+          >
+            {fullscreen ? <><Minimize2 className="mr-1.5 h-4 w-4" />Sair da tela cheia</> : <><Maximize2 className="mr-1.5 h-4 w-4" />Tela cheia</>}
+          </Button>
         </div>
       </div>
 
@@ -104,7 +129,15 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
         ))}
       </div>
 
-      <div className="kanban-scroll max-h-[72vh] overflow-auto rounded-xl border border-border bg-card shadow-card" role="region" aria-label="Gantt de documentos" tabIndex={0}>
+      <div
+        className={cn(
+          "kanban-scroll overflow-auto rounded-xl border border-border bg-card shadow-card",
+          fullscreen ? "min-h-0 flex-1" : "max-h-[72vh]",
+        )}
+        role="region"
+        aria-label="Gantt de documentos"
+        tabIndex={0}
+      >
         <div style={{ minWidth: sideW + days * dayWidth }}>
           {/* Cabeçalho agrupado por Mês/Ano + Dia */}
           <div className="sticky top-0 z-30 flex border-b border-border bg-card">
