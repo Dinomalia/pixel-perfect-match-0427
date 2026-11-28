@@ -79,15 +79,16 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               const n = hist.length;
               const back = hist[n - 1];
               const isCardCollapsed = hideRevisionLayers || Boolean(collapsedRevs[t.id]);
-              const layers = isCardCollapsed ? [] : hist.slice(-2);
+              const layers = isCardCollapsed ? [] : hist;
               const qr = !!t.qualityRework;
               const cardStyle = getStatusStyle(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
               return (
-               <div key={t.id} data-task-id={t.id} className={cn("relative isolate", layers.length === 2 ? "pt-20" : layers.length === 1 ? "pt-10" : "pt-0")}>
+               <div key={t.id} data-task-id={t.id} className="relative isolate" style={{ paddingTop: layers.length * 40 }}>
                  {layers.map((layer, index) => (
                    <Button key={layer.rev} type="button" variant="ghost" title={`Trazer a Rev. ${layer.rev} para frente`} aria-label={`Trazer a Rev. ${layer.rev} de ${t.title} para frente`} onClick={(e) => { e.stopPropagation(); swapRevision(t.id, layer.rev); }}
-                     className={cn("absolute left-0 right-0 flex h-10 w-full items-start justify-start overflow-hidden rounded-t-lg rounded-b-none border border-border border-l-4 bg-card px-3 pt-2.5 pb-0 text-left shadow-card hover:bg-accent", index === 0 ? "top-0 z-[1]" : "top-10 z-[2]", getStatusStyle(layer.status, stages).border, layer.completedAt && "opacity-70 bg-muted/40")}>
+                     style={{ top: index * 40, zIndex: index + 1 }}
+                     className={cn("absolute left-0 right-0 flex h-10 w-full items-start justify-start overflow-hidden rounded-t-lg rounded-b-none border border-border border-l-4 bg-card px-3 pt-2.5 pb-0 text-left shadow-card hover:bg-accent", getStatusStyle(layer.status, stages).border, layer.completedAt && "opacity-70 bg-muted/40")}>
                      <div className="flex h-5 w-full items-center justify-between gap-1">
                        <p className="min-w-0 truncate text-[11px] font-medium uppercase text-muted-foreground" title={`${companyOf(layer.projectCode ?? t.projectCode)?.name} • ${layer.projectCode ?? t.projectCode}`}>{companyOf(layer.projectCode ?? t.projectCode)?.name} • {layer.projectCode ?? t.projectCode}</p>
                       <div className="flex items-center gap-1">
