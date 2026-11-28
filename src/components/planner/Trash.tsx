@@ -28,12 +28,30 @@ export function useUndoShortcut() {
 const fmt = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 export function TrashView() {
-  const { trash, restore, purge } = useTasks();
+  const { trash, restore, purge, purgeAll } = useTasks();
   const label = (i: TrashItem) => (i.kind === "card" ? i.title : i.taskTitle);
   return (
     <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Trash2 className="h-5 w-5" />Lixeira</h2>
-      <p className="mb-4 text-sm text-muted-foreground">Documentos e revisões excluídos ficam aqui até você restaurar ou excluir definitivamente.</p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Trash2 className="h-5 w-5" />Lixeira</h2>
+          <p className="text-sm text-muted-foreground">Documentos e revisões excluídos ficam aqui até você restaurar ou excluir definitivamente.</p>
+        </div>
+        {trash.length > 0 && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              if (window.confirm(`Excluir permanentemente todos os ${trash.length} item(ns) da lixeira? Isso não pode ser desfeito.`)) {
+                purgeAll();
+                toast.success("Lixeira esvaziada permanentemente!");
+              }
+            }}
+          >
+            <Trash2 className="mr-1.5 h-4 w-4" />Excluir todos definitivamente ({trash.length})
+          </Button>
+        )}
+      </div>
       {trash.length === 0 ? <p className="py-10 text-center text-sm text-muted-foreground">A lixeira está vazia.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">

@@ -369,6 +369,7 @@ type Ctx = {
   trash: TrashItem[];
   restore: (item: TrashItem) => void;
   purge: (item: TrashItem) => void;
+  purgeAll: () => void;
   undo: () => void;
   moveTask: (id: string, status: Status) => void;
   toggleCompleteTask: (id: string) => void;
@@ -620,6 +621,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const value: Ctx & { _undoImpl: () => void } = {
     trash, restore,
     purge: (item) => item.kind === "card" ? setTasks((ts) => ts.filter((x) => x.id !== item.id)) : setRevTrash((r) => r.filter((x) => x.id !== item.id)),
+    purgeAll: () => {
+      setTasks((ts) => ts.filter((x) => !x.deletedAt));
+      setRevTrash([]);
+      setUndoStack([]);
+    },
     undo: () => undoRef.current(),
     _undoImpl: () => {
       const last = undoStack[undoStack.length - 1];
