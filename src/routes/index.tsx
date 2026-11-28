@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AddPersonDialog } from "@/components/planner/AddPersonDialog";
 import { Toaster } from "@/components/ui/sonner";
 import { TasksProvider, daysUntil, fmtDate, isOverdue, useTasks, type Status, type Task } from "@/lib/tasks";
+import { cn } from "@/lib/utils";
 import { exportKanbanToExcel } from "@/lib/exportExcel";
 import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
@@ -21,7 +22,6 @@ import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
 import { copyPath } from "@/components/planner/Shared";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
-import { CompletedTasksDialog } from "@/components/planner/CompletedTasksDialog";
 import { TrashView, useUndoShortcut } from "@/components/planner/Trash";
 import { LoginScreen, clearAuthentication, isAuthenticated } from "@/components/planner/LoginScreen";
 
@@ -59,12 +59,12 @@ function App({ onLogout }: { onLogout?: () => void }) {
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
   const [me, setMe] = useState("p1");
-  const [groupBy, setGroupBy] = useState<GroupBy>("status");
+  const [groupBy, setGroupBy] = useState<GroupBy>("person");
   const [open, setOpen] = useState(false);
   const [addingPerson, setAddingPerson] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [completedOpen, setCompletedOpen] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
   const [hideRevisions, setHideRevisions] = useState(() => {
     try { return typeof localStorage === "undefined" || localStorage.getItem("projecthub-hide-revisions") !== "0"; } catch { return true; }
   });
@@ -337,7 +337,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium text-muted-foreground">Agrupar por</span>
               <Tabs value={groupBy} onValueChange={(v) => setGroupBy(v as GroupBy)}>
-                <TabsList><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
+                <TabsList><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
               </Tabs>
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Button
@@ -353,8 +353,9 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 >
                   <Layers className="mr-1.5 h-4 w-4" />{hideRevisions ? "Mostrar revisões" : "Ocultar revisões"}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setCompletedOpen(true)}>
-                  <CheckCircle2 className="mr-1.5 h-4 w-4 text-emerald-600" />Concluídos ({completedCount})
+                <Button variant={showCompleted ? "default" : "outline"} size="sm" onClick={() => setShowCompleted((v) => !v)}>
+                  <CheckCircle2 className={cn("mr-1.5 h-4 w-4", !showCompleted && "text-emerald-600")} />
+                  {showCompleted ? `Ocultar concluídos (${completedCount})` : `Concluídos (${completedCount})`}
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                   <Upload className="mr-1.5 h-4 w-4" />Importar Planner
@@ -379,7 +380,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 </Button>
               </div>
             </div>
-            <KanbanView groupBy={groupBy} me={me} hideRevisionLayers={hideRevisions} onEdit={openEdit} onNew={openNew} />
+            <KanbanView groupBy={groupBy} me={me} hideRevisionLayers={hideRevisions} showCompleted={showCompleted} onEdit={openEdit} onNew={openNew} />
           </div>
         )}
         {view === "dashboard" && <DashboardView />}
@@ -391,7 +392,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
       <AddPersonDialog open={addingPerson} onClose={() => setAddingPerson(false)} onAdded={setMe} />
       <StageManagerDialog open={stagesOpen} onClose={() => setStagesOpen(false)} />
       <ImportPlannerDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <CompletedTasksDialog open={completedOpen} onClose={() => setCompletedOpen(false)} onEdit={openEdit} />
     </div>
   );
 }
