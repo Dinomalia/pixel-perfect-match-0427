@@ -36,7 +36,7 @@ interface ParsedRow {
 
 const KNOWN_DISCIPLINES = [
   "ADF", "FD", "DE", "MD", "ET", "RM", "LI", "RL", "FE", "MC", "PATEC",
-  "Estudo", "Modelagem 3D", "Reunião", "Card Padrão",
+  "Documento", "Estudo", "Modelagem 3D", "Reunião", "Card Padrão",
 ];
 
 const STAGE_LABEL_MAP: Record<string, string> = {
@@ -86,7 +86,7 @@ function parsePriority(raw: string): Priority {
 function parseCategory(cat: string): { company?: string; projectCode?: string; projectName?: string } {
   const clean = cat.trim();
   if (!clean) return {};
-  const m = clean.match(/^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)(?:\s+(.+))?$/);
+  const m = clean.match(/^([A-Za-z0-9_]+)\s*-\s*([A-Za-z0-9_]+)(?:\s+(.+))?$/);
   if (m) {
     const company = m[1]!.toUpperCase();
     const projectCode = `${company}-${m[2]!.toUpperCase()}`;
@@ -191,13 +191,29 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     setFileName(file.name);
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: "array" });
-    const firstSheet = wb.SheetNames[0];
-    if (!firstSheet) {
+    if (wb.SheetNames.length === 0) {
       toast.error("Planilha vazia");
       return;
     }
-    const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[firstSheet]!, { header: 1, defval: "" });
-    const found = findHeaderRow(matrix);
+
+    const orderedSheets = [
+      ...wb.SheetNames.filter((s) => norm(s) === "dados consolidados"),
+      ...wb.SheetNames.filter((s) => norm(s) === "tarefas"),
+      ...wb.SheetNames.filter((s) => norm(s) !== "dados consolidados" && norm(s) !== "tarefas"),
+    ];
+
+    let matrix: unknown[][] = [];
+    let found: { headerIndex: number; headers: string[] } | null = null;
+    for (const sName of orderedSheets) {
+      const m = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sName]!, { header: 1, defval: "" });
+      const f = findHeaderRow(m);
+      if (f) {
+        matrix = m;
+        found = f;
+        break;
+      }
+    }
+
     if (!found) {
       toast.error("Cabeçalho do Planner não encontrado (esperado: Identificação da tarefa / Nome da tarefa)");
       return;
@@ -243,6 +259,9 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const labelsRaw = get(cells, "Rótulos", "Labels");
       const notesRaw = get(cells, "Notas", "Descrição", "Description", "Notes");
       const checklistRaw = get(cells, "Itens da lista de verificação", "Checklist Items");
+      const checklistDoneRaw = get(cells, "Itens concluídos da lista de verificação", "Completed Checklist Items");
+      const doneCountMatch = checklistDoneRaw.match(/^(\d+)\s*\/\s*\d+/);
+      const doneCount = doneCountMatch ? Number(doneCountMatch[1]) : 0;
 
       const bracketMatch = titleRaw.match(/^\[([A-Za-z0-9_-]{2,8})\]\s*(.+)$/);
       const { docType: labelDocType, stageName } = parseLabels(labelsRaw);
@@ -266,7 +285,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         .split(/[;\n\r]/)
         .map((s) => s.trim())
         .filter(Boolean)
-        .map((text, idx) => ({ id: `imp-${r}-${idx}`, text, done: false }));
+        .map((text, idx) => ({ id: `imp-${r}-${idx}`, text, done: idx < doneCount }));
 
       const isDuplicate = tasks.some(
         (t) =>
@@ -312,6 +331,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
 
     const personMap = new Map(people.map((p) => [p.name.toLowerCase(), p.id]));
     const companyMap = new Map(companies.map((c) => [c.name.toLowerCase(), c.id]));
+    const projectSet = new Set(parentProjects.map((p) => p.code.toUpperCase()));
     const stageSet = new Set(stages.map((s) => s.name.toLowerCase()));
 
     const toUpsert: Task[] = [];
@@ -341,12 +361,16 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           }
         }
         if (cid) {
-          addParentProject({
-            code: r.inferredProjectCode,
-            name: r.inferredProjectName || r.inferredProjectCode,
-            companyId: cid,
-          });
-          projectCode = r.inferredProjectCode;
+          const pCode = r.inferredProjectCode.toUpperCase();
+          if (!projectSet.has(pCode)) {
+            addParentProject({
+              code: pCode,
+              name: r.inferredProjectName || pCode,
+              companyId: cid,
+            });
+            projectSet.add(pCode);
+          }
+          projectCode = pCode;
         }
       }
 

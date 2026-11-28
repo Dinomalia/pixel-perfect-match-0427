@@ -569,8 +569,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     addParentProject: (p) => {
       const existing = parentProjects.find((x) => x.code.toLowerCase() === p.code.trim().toLowerCase());
       if (existing) return existing;
-      const created: ParentProject = { id: `pp${Date.now()}`, code: p.code.trim().toUpperCase(), name: p.name.trim(), companyId: p.companyId };
-      setParentProjects((ps) => [...ps, created]);
+      const created: ParentProject = { id: `pp${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, code: p.code.trim().toUpperCase(), name: p.name.trim(), companyId: p.companyId };
+      setParentProjects((ps) => (ps.some((x) => x.code === created.code) ? ps : [...ps, created]));
       setProjects((ps) => (ps.some((x) => x.code === created.code) ? ps : [...ps, { code: created.code, name: created.name, companyId: created.companyId, parentProjectId: created.id }]));
       return created;
     },
@@ -652,14 +652,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     addCompany: (name) => {
       const existing = companies.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (existing) return existing.id;
-      const id = `c${Date.now()}`;
-      setCompanies((cs) => [...cs, { id, name }]);
+      const id = `c${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setCompanies((cs) => (cs.some((c) => c.name.toLowerCase() === name.toLowerCase()) ? cs : [...cs, { id, name }]));
       return id;
     },
     people,
     addPerson: (name, role) => {
-      const p: Person = { id: `p${Date.now()}`, name: name.trim(), role: role.trim(), email: "" };
-      setPeople((ps) => [...ps, p]);
+      const p: Person = { id: `p${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name.trim(), role: role.trim(), email: "" };
+      setPeople((ps) => (ps.some((x) => x.name.toLowerCase() === p.name.toLowerCase()) ? ps : [...ps, p]));
       return p;
     },
   };
