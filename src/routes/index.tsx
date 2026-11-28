@@ -1,15 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AddPersonDialog } from "@/components/planner/AddPersonDialog";
 import { Toaster } from "@/components/ui/sonner";
-import { TasksProvider, useTasks, type Status, type Task } from "@/lib/tasks";
+import { TasksProvider, daysUntil, fmtDate, isOverdue, useTasks, type Status, type Task } from "@/lib/tasks";
 import { exportKanbanToExcel } from "@/lib/exportExcel";
 import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
@@ -62,6 +63,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
+  const [notifyOpen, setNotifyOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -72,6 +74,10 @@ function App({ onLogout }: { onLogout?: () => void }) {
   }, [activeTimer]);
 
   const timerTask = activeTimer ? tasks.find((t) => t.id === activeTimer.taskId) : null;
+  const currentPerson = people.find((p) => p.id === me);
+  const myOverdue = tasks
+    .filter((t) => t.assignees.includes(me) && isOverdue(t))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const elapsedSec = activeTimer ? Math.max(0, Math.floor((nowMs - activeTimer.startedAt) / 1000)) : 0;
   const fmtElapsed = `${String(Math.floor(elapsedSec / 3600)).padStart(2, "0")}:${String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
@@ -108,6 +114,63 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <SelectTrigger className="ml-auto w-44 border-navy-foreground/20 bg-navy-foreground/10 text-navy-foreground" aria-label="Usuário atual"><SelectValue /></SelectTrigger>
             <SelectContent>{people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}<SelectSeparator /><SelectItem value="__add" className="text-primary"><span className="inline-flex items-center gap-1.5"><UserPlus className="h-3.5 w-3.5" />Adicionar colaborador</span></SelectItem></SelectContent>
           </Select>
+          <Popover open={notifyOpen} onOpenChange={setNotifyOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Notificações de documentos atrasados"
+                title={myOverdue.length ? `${myOverdue.length} documento(s) atrasado(s)` : "Sem documentos atrasados"}
+                className="relative text-navy-foreground hover:bg-navy-foreground/15 hover:text-navy-foreground"
+              >
+                <Bell className="h-4 w-4" />
+                {myOverdue.length > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                    {myOverdue.length}
+                  </span>
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 p-0">
+              <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Atrasados · {currentPerson?.name.split(" ")[0] ?? "Colaborador"}
+                </p>
+                <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-bold text-destructive">
+                  {myOverdue.length}
+                </span>
+              </div>
+              {myOverdue.length === 0 ? (
+                <p className="p-4 text-center text-xs text-muted-foreground">Nenhum documento atrasado para você.</p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+                  {myOverdue.map((t) => {
+                    const daysLate = Math.abs(daysUntil(t.dueDate));
+                    return (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          onClick={() => { setNotifyOpen(false); openEdit(t); }}
+                          className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-muted/50"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold">{t.title}</p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {t.sandechCode ? `${t.sandechCode} · ` : `${t.projectCode} · `}{t.status}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-[11px] font-semibold text-destructive">{daysLate}d atraso</p>
+                            <p className="text-[10px] text-muted-foreground">{fmtDate(t.dueDate)}</p>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </PopoverContent>
+          </Popover>
           <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)} className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25">
             <Upload className="mr-1.5 h-4 w-4" />Importar Planner
           </Button>
