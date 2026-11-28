@@ -32,6 +32,7 @@ interface ParsedRow {
   notes?: string | undefined;
   checklist: ChecklistItem[];
   subtags: string[];
+  completedAt?: string | undefined;
   isDuplicate: boolean;
 }
 
@@ -277,8 +278,13 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const catInfo = parseCategory(categoryRaw);
 
       let mappedStatus = "Elaboração";
+      let completedAt: string | undefined;
       const sNorm = norm(statusRaw);
-      if (sNorm.includes("concluid") || sNorm.includes("completed")) mappedStatus = "Aprovado";
+      if (sNorm.includes("concluid") || sNorm.includes("completed")) {
+        mappedStatus = "Aprovado";
+        const doneDate = parseExcelDate(rawGet(rawRow, "Data de Conclusão", "Completed Date"));
+        completedAt = doneDate ? `${doneDate}T12:00:00.000Z` : new Date().toISOString();
+      }
       else if (stageName) mappedStatus = stageName;
       else if (categoryRaw && !catInfo.company) {
         const existingStage = stages.find((s) => norm(s.name) === norm(categoryRaw));
@@ -320,6 +326,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         notes: notesRaw || undefined,
         checklist,
         subtags,
+        completedAt,
         isDuplicate,
       });
     }
@@ -420,6 +427,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         checklist: r.checklist.length > 0 ? r.checklist : existing?.checklist,
         showChecklistOnCard: r.checklist.length > 0 ? true : existing?.showChecklistOnCard,
         subtags: r.subtags.length > 0 ? r.subtags : existing?.subtags,
+        completedAt: r.completedAt ?? existing?.completedAt,
         history: existing?.history,
       };
       toUpsert.push(nextTask);
@@ -533,7 +541,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                       <td className="p-2 font-medium max-w-[240px] truncate">{r.title}</td>
                       <td className="p-2 text-muted-foreground">{r.inferredProjectCode ?? r.categoryRaw ?? "—"}</td>
                       <td className="p-2">{r.docType}</td>
-                      <td className="p-2">{r.status}</td>
+                      <td className="p-2">{r.completedAt ? "Concluído" : r.status}</td>
                       <td className="p-2 font-mono">{r.sandechCode ?? "—"}</td>
                       <td className="p-2">
                         {r.isDuplicate ? (

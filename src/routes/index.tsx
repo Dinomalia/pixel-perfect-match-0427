@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Bell, CalendarDays, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,7 @@ import { DashboardView } from "@/components/planner/DashboardView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
+import { CompletedTasksDialog } from "@/components/planner/CompletedTasksDialog";
 import { TrashView, useUndoShortcut } from "@/components/planner/Trash";
 import { LoginScreen, clearAuthentication, isAuthenticated } from "@/components/planner/LoginScreen";
 
@@ -61,6 +62,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [addingPerson, setAddingPerson] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [completedOpen, setCompletedOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -78,6 +80,33 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const myOverdue = tasks
     .filter((t) => t.assignees.includes(me) && isOverdue(t))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade");
+  const completedCount = filtered.filter((t) => !!t.completedAt).length;
+  const totalAlerts = myOverdue.length + qualityCheckDocs.length;
+
+  useEffect(() => {
+    const QUALITY_REMINDER_KEY = "projecthub-quality-6am-last";
+    const checkAndNotify = () => {
+      if (qualityCheckDocs.length === 0) return;
+      const now = new Date();
+      if (now.getHours() < 6) return;
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      try {
+        if (localStorage.getItem(QUALITY_REMINDER_KEY) === todayKey) return;
+        localStorage.setItem(QUALITY_REMINDER_KEY, todayKey);
+      } catch { /* ignore */ }
+      toast.info(`Lembrete 06:00 · Há ${qualityCheckDocs.length} documento(s) em Qualidade para checar se foi aprovado.`);
+    };
+
+    checkAndNotify();
+    const now = new Date();
+    const next6am = new Date(now);
+    next6am.setHours(6, 0, 0, 0);
+    if (next6am.getTime() <= now.getTime()) next6am.setDate(next6am.getDate() + 1);
+    const delay = next6am.getTime() - now.getTime();
+    const timer = window.setTimeout(checkAndNotify, delay);
+    return () => window.clearTimeout(timer);
+  }, [qualityCheckDocs.length]);
   const elapsedSec = activeTimer ? Math.max(0, Math.floor((nowMs - activeTimer.startedAt) / 1000)) : 0;
   const fmtElapsed = `${String(Math.floor(elapsedSec / 3600)).padStart(2, "0")}:${String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
@@ -119,14 +148,14 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Notificações de documentos atrasados"
-                title={myOverdue.length ? `${myOverdue.length} documento(s) atrasado(s)` : "Sem documentos atrasados"}
+                aria-label="Notificações"
+                title={totalAlerts ? `${totalAlerts} alerta(s)` : "Sem alertas"}
                 className="relative text-navy-foreground hover:bg-navy-foreground/15 hover:text-navy-foreground"
               >
                 <Bell className="h-4 w-4" />
-                {myOverdue.length > 0 && (
+                {totalAlerts > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                    {myOverdue.length}
+                    {totalAlerts}
                   </span>
                 )}
               </Button>
@@ -141,9 +170,9 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 </span>
               </div>
               {myOverdue.length === 0 ? (
-                <p className="p-4 text-center text-xs text-muted-foreground">Nenhum documento atrasado para você.</p>
+                <p className="p-3 text-center text-xs text-muted-foreground">Nenhum documento atrasado para você.</p>
               ) : (
-                <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+                <ul className="max-h-48 divide-y divide-border overflow-y-auto">
                   {myOverdue.map((t) => {
                     const daysLate = Math.abs(daysUntil(t.dueDate));
                     return (
@@ -151,7 +180,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
                         <button
                           type="button"
                           onClick={() => { setNotifyOpen(false); openEdit(t); }}
-                          className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-muted/50"
+                          className="flex w-full items-start justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-muted/50"
                         >
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-semibold">{t.title}</p>
@@ -167,6 +196,35 @@ function App({ onLogout }: { onLogout?: () => void }) {
                       </li>
                     );
                   })}
+                </ul>
+              )}
+              <div className="flex items-center justify-between border-y border-border bg-muted/30 px-3.5 py-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Qualidade · Checar aprovação (06h)
+                </p>
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary">
+                  {qualityCheckDocs.length}
+                </span>
+              </div>
+              {qualityCheckDocs.length === 0 ? (
+                <p className="p-3 text-center text-xs text-muted-foreground">Nenhum documento em Qualidade.</p>
+              ) : (
+                <ul className="max-h-44 divide-y divide-border overflow-y-auto">
+                  {qualityCheckDocs.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => { setNotifyOpen(false); openEdit(t); }}
+                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-muted/50"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold">{t.title}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">{t.sandechCode ? `${t.sandechCode} · ` : ""}{t.projectCode}</p>
+                        </div>
+                        <span className="shrink-0 text-[10px] font-medium text-primary">Verificar</span>
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               )}
             </PopoverContent>
@@ -257,6 +315,9 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 <TabsList><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
               </Tabs>
               <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setCompletedOpen(true)}>
+                  <CheckCircle2 className="mr-1.5 h-4 w-4 text-emerald-600" />Concluídos ({completedCount})
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                   <Upload className="mr-1.5 h-4 w-4" />Importar Planner
                 </Button>
@@ -291,6 +352,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
       <AddPersonDialog open={addingPerson} onClose={() => setAddingPerson(false)} onAdded={setMe} />
       <StageManagerDialog open={stagesOpen} onClose={() => setStagesOpen(false)} />
       <ImportPlannerDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <CompletedTasksDialog open={completedOpen} onClose={() => setCompletedOpen(false)} onEdit={openEdit} />
     </div>
   );
 }

@@ -108,6 +108,7 @@ export type Task = {
   activeRevisionId?: string;
   history?: RevisionSnapshot[] | undefined;
   deletedAt?: string | undefined;
+  completedAt?: string | undefined;
   qualityRework?: number | undefined;
   qualityReworkNote?: string | undefined;
   folderPath?: string | undefined;
@@ -314,6 +315,7 @@ type Ctx = {
   purge: (item: TrashItem) => void;
   undo: () => void;
   moveTask: (id: string, status: Status) => void;
+  toggleCompleteTask: (id: string) => void;
   newRevision: (id: string, input: NewRevisionInput) => void;
   swapRevision: (id: string, rev: string) => void;
   toggleQualityRework: (id: string) => void;
@@ -564,6 +566,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setUndoStack((u) => [...u, { kind: "card", id, title: x.title, rev: revOf(x), status: x.status, deletedAt: d }]);
     },
     moveTask: (id, status) => setTasks((ts) => ts.map((x) => x.id === id ? updateRevision(x, { ...selectRevision(x, activeRevisions[id]), status }) : x)),
+    toggleCompleteTask: (id) => setTasks((ts) => ts.map((x) => (
+      x.id === id
+        ? { ...x, completedAt: x.completedAt ? undefined : new Date().toISOString(), status: x.completedAt ? x.status : "Aprovado" }
+        : x
+    ))),
     newRevision: (id, i) => {
       const existing = allTasks.find((x) => x.id === id);
       if (!existing || i.rev === revOf(existing) || existing.history?.some((h) => h.rev === i.rev)) return;
@@ -749,4 +756,4 @@ export const daysUntil = (d: string) => {
   const t = new Date(); t.setHours(0, 0, 0, 0);
   return Math.round((target.getTime() - t.getTime()) / 86400000);
 };
-export const isOverdue = (t: { dueDate: string; status: Status }) => t.status !== "Aprovado" && daysUntil(t.dueDate) < 0;
+export const isOverdue = (t: { dueDate: string; status: Status; completedAt?: string | undefined }) => !t.completedAt && t.status !== "Aprovado" && daysUntil(t.dueDate) < 0;

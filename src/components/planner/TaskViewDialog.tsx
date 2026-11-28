@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, Square, Tag, Users, Briefcase } from "lucide-react";
+import { Building2, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -37,7 +37,7 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
 }
 
 export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
-  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, activeTimer, startTimer, stopTimer } = useTasks();
+  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const [newTag, setNewTag] = useState("");
   if (!initial) return null;
   const task = tasks.find((x) => x.id === initial.id) ?? initial;
@@ -73,6 +73,16 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
                   }}
                 >
                   {activeTimer?.taskId === task.id ? <><Square className="h-3 w-3 fill-current" />Parar</> : <><Play className="h-3.5 w-3.5" />Iniciar</>}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={task.completedAt ? "secondary" : "outline"}
+                  onClick={() => {
+                    toggleCompleteTask(task.id);
+                    toast.success(task.completedAt ? "Documento reaberto!" : "Documento concluído!");
+                  }}
+                >
+                  {task.completedAt ? <><RotateCcw className="h-3.5 w-3.5" />Reabrir</> : <><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />Concluir</>}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
               </div>

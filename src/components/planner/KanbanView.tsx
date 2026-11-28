@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Layers, Play, Plus, ShieldAlert, Square, Trash2 } from "lucide-react";
+import { CheckCircle2, Layers, Play, Plus, ShieldAlert, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ export type GroupBy = "status" | "person" | "project";
 type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; items: Task[] };
 
 export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; me?: string; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
-  const { filtered, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, activeTimer, startTimer, stopTimer } = useTasks();
+  const { filtered, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const activeFiltered = filtered.filter((t) => !t.completedAt);
   const [over, setOver] = useState<string | null>(null);
   const [revTask, setRevTask] = useState<Task | null>(null);
   const [viewTask, setViewTask] = useState<Task | null>(null);
@@ -24,13 +25,13 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
     cols = stages.map((s) => {
       const st = getStatusStyle(s.name, stages);
       const custom = !STATUS_STYLE[s.name] ? s.color : undefined;
-      return { key: s.name, title: s.name, dot: custom ? undefined : st.dot, color: custom, items: filtered.filter((t) => t.status === s.name) };
+      return { key: s.name, title: s.name, dot: custom ? undefined : st.dot, color: custom, items: activeFiltered.filter((t) => t.status === s.name) };
     });
   } else if (groupBy === "person") {
-    cols = PEOPLE.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: filtered.filter((t) => t.assignees.includes(p.id)) }));
+    cols = PEOPLE.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: activeFiltered.filter((t) => t.assignees.includes(p.id)) }));
   } else {
-    const codes = [...new Set(filtered.map((t) => t.projectCode))];
-    cols = projects.filter((p) => codes.includes(p.code)).map((p) => ({ key: p.code, title: p.code, sub: `${companyOf(p.code)?.name ?? ""} · ${p.name}`, items: filtered.filter((t) => t.projectCode === p.code) }));
+    const codes = [...new Set(activeFiltered.map((t) => t.projectCode))];
+    cols = projects.filter((p) => codes.includes(p.code)).map((p) => ({ key: p.code, title: p.code, sub: `${companyOf(p.code)?.name ?? ""} · ${p.name}`, items: activeFiltered.filter((t) => t.projectCode === p.code) }));
   }
 
   const drop = (id: string, key: string) => {
@@ -154,6 +155,20 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
                     >
                       {activeTimer?.taskId === t.id ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3.5 w-3.5" />}
                     </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
+                      title="Concluir card (mover para Concluídos)"
+                      aria-label="Concluir card"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCompleteTask(t.id);
+                        toast.success("Card concluído e movido para Concluídos");
+                      }}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    </Button>
                     <Button size="icon" variant="ghost" className={cn("h-7 w-7", qr && "bg-status-rework/15 text-status-rework")} title={qr ? "Remover Retrabalho Qualidade" : "Registrar Retrabalho Qualidade"} aria-label="Registrar Retrabalho Qualidade" aria-pressed={qr} onClick={(e) => { e.stopPropagation(); toggleQualityRework(t.id); }}><ShieldAlert className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={(e) => { e.stopPropagation(); setViewTask(null); setRevTask(t); }}><Layers className="h-3 w-3" />Nova Rev</Button>
                     <Avatars ids={t.assignees} />
@@ -163,6 +178,7 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
               </article>
               </ContextMenuTrigger>
               <ContextMenuContent>
+                <ContextMenuItem onSelect={() => { toggleCompleteTask(t.id); toast.success("Card concluído e movido para Concluídos"); }}><CheckCircle2 className="mr-2 h-3.5 w-3.5 text-emerald-600" />Concluir card</ContextMenuItem>
                 <ContextMenuItem onSelect={() => toggleQualityRework(t.id)}><ShieldAlert className="mr-2 h-3.5 w-3.5" />{qr ? "Remover Retrabalho Qualidade" : "Registrar Retrabalho Qualidade"}</ContextMenuItem>
                 <ContextMenuItem onSelect={() => { setViewTask(null); setRevTask(t); }}><Layers className="mr-2 h-3.5 w-3.5" />Nova Rev</ContextMenuItem>
                 <ContextMenuSeparator />

@@ -62,7 +62,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
 
   if (!today) return <p className="py-8 text-sm text-muted-foreground">Carregando cronograma…</p>;
 
-  const live = filtered.filter((t) => !t.deletedAt && t.dueDate);
+  const live = filtered.filter((t) => !t.deletedAt && !t.completedAt && t.dueDate);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name;
 
   // Group by Project + Phase

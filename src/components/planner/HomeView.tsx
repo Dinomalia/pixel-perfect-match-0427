@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ function Kpi({ label, value, icon: Icon, alert }: { label: string; value: number
 const localToday = () => format(new Date(), "yyyy-MM-dd");
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, deleteTimeLog, activeTimer, startTimer, stopTimer } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const [detail, setDetail] = useState<Task | null>(null);
 
   // Time tracking form state
@@ -42,8 +42,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
-  const openMine = mine.filter((t) => t.status !== "Aprovado");
-  const openAll = tasks.filter((t) => t.status !== "Aprovado");
+  const openMine = mine.filter((t) => !t.completedAt && t.status !== "Aprovado");
+  const openAll = tasks.filter((t) => !t.completedAt && t.status !== "Aprovado");
   const open = showAllOpen ? openAll : openMine;
   const critical = open.filter((t) => t.priority === "Crítica" || t.status === "Retrabalho");
   const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d >= 0 && d <= 7; });
@@ -270,6 +270,19 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         }}
                       >
                         {activeTimer?.taskId === t.id ? <><Square className="h-3 w-3 fill-current" />Parar</> : <><Play className="h-3 w-3" />Iniciar</>}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10"
+                        title="Concluir documento"
+                        onClick={() => {
+                          toggleCompleteTask(t.id);
+                          toast.success("Documento concluído!");
+                        }}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />Concluir
                       </Button>
                       <Button
                         type="button"
