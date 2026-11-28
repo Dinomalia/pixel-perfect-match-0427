@@ -47,7 +47,6 @@ const STAGE_LABEL_MAP: Record<string, string> = {
   "verificação": "Verificação",
   "verificacao": "Verificação",
   "qualidade": "Qualidade",
-  "retrabalho": "Retrabalho",
   "aprovação": "Em Aprovação",
   "aprovacao": "Em Aprovação",
   "em aprovação": "Em Aprovação",
@@ -107,6 +106,10 @@ function parseLabels(raw: string): { docType?: string | undefined; stageName?: s
     const lower = tok.toLowerCase();
     if (lower === "hold") {
       if (!subtags.includes("HOLD")) subtags.push("HOLD");
+      continue;
+    }
+    if (lower === "retrabalho") {
+      if (!subtags.includes("Retrabalho")) subtags.push("Retrabalho");
       continue;
     }
     if (!stageName && STAGE_LABEL_MAP[lower]) {

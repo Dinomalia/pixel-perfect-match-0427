@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,9 +25,10 @@ function Kpi({ label, value, icon: Icon, alert }: { label: string; value: number
 }
 
 const localToday = () => format(new Date(), "yyyy-MM-dd");
+const OUTRO_TASK_ID = "__OUTRO__";
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const [detail, setDetail] = useState<Task | null>(null);
 
   // Time tracking form state
@@ -38,6 +39,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [showAllOpen, setShowAllOpen] = useState(true);
+  const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [editHours, setEditHours] = useState("");
+  const [editNotes, setEditNotes] = useState("");
   const carouselRef = useRef<HTMLDivElement>(null);
 
   const person = personById(me);
@@ -73,9 +77,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     );
   }, [tasks, docSearch]);
 
-  const activeDocId = selectedTaskId && searchableDocs.some((t) => t.id === selectedTaskId)
+  const activeDocId = selectedTaskId === OUTRO_TASK_ID || (selectedTaskId && searchableDocs.some((t) => t.id === selectedTaskId))
     ? selectedTaskId
-    : searchableDocs[0]?.id ?? "";
+    : searchableDocs[0]?.id ?? OUTRO_TASK_ID;
 
   const handleAddLog = () => {
     if (!activeDocId) { toast.error("Selecione um documento"); return; }
@@ -126,8 +130,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) - ${person?.name ?? "Equipe"}`;
     const cols = ["Código", "Documento", ...weekDays.map((d) => `${d.label} ${d.dayNum}`), "Total (h)"].join("\t");
     const lines = weeklyByDoc.map((r) => {
-      const code = r.task?.sandechCode || (r.task ? `${r.task.projectCode}-${r.task.docType}` : r.taskId);
-      const title = r.task?.title ?? "Documento removido";
+      const isOutro = r.taskId === OUTRO_TASK_ID;
+      const code = isOutro ? "OUTRO" : (r.task?.sandechCode || (r.task ? `${r.task.projectCode}-${r.task.docType}` : r.taskId));
+      const title = isOutro ? "Reuniões / Atividades internas / Outros" : (r.task?.title ?? "Documento removido");
       const daysCols = weekDays.map((d) => (r.byDay[d.key] ? String(r.byDay[d.key]).replace(".", ",") : "0"));
       return [code, title, ...daysCols, String(r.total).replace(".", ",")].join("\t");
     });
@@ -235,7 +240,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                             "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
                             tag.toUpperCase() === "HOLD"
                               ? "border-amber-600/50 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                              : "border-primary/30 bg-primary/10 text-primary",
+                              : tag.toLowerCase() === "retrabalho"
+                                ? "border-status-rework/50 bg-status-rework/15 text-status-rework"
+                                : "border-primary/30 bg-primary/10 text-primary",
                           )}
                         >
                           {tag}
@@ -322,6 +329,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               <Select value={activeDocId} onValueChange={setSelectedTaskId}>
                 <SelectTrigger><SelectValue placeholder="Selecione um documento" /></SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={OUTRO_TASK_ID}>OUTRO — Reunião / Atividade interna / Outros</SelectItem>
                   {searchableDocs.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
                       {t.sandechCode ? `${t.sandechCode} · ` : `${t.projectCode} [${t.docType}] · `}{t.title}
@@ -352,16 +360,83 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Últimos lançamentos</p>
               <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {timeLogs.slice(0, 10).map((l) => {
-                  const t = tasks.find((x) => x.id === l.taskId);
+                  const isOutro = l.taskId === OUTRO_TASK_ID;
+                  const t = isOutro ? null : tasks.find((x) => x.id === l.taskId);
+                  const isEditing = editingLogId === l.id;
                   return (
-                    <div key={l.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{t?.title ?? "Documento"}</p>
-                        <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{l.hours}h</b>{l.notes ? ` · ${l.notes}` : ""}</p>
-                      </div>
-                      <Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-destructive" onClick={() => deleteTimeLog(l.id)} aria-label="Excluir lançamento">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                    <div key={l.id} className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
+                      {isEditing ? (
+                        <div className="space-y-1.5">
+                          <p className="truncate font-medium">{isOutro ? "OUTRO (Reunião / Outros)" : (t?.title ?? "Documento")}</p>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="number"
+                              step="0.25"
+                              min="0.01"
+                              max="24"
+                              className="h-7 w-20 text-xs"
+                              value={editHours}
+                              onChange={(e) => setEditHours(e.target.value)}
+                              aria-label="Editar horas"
+                            />
+                            <Input
+                              className="h-7 flex-1 text-xs"
+                              placeholder="Observação"
+                              value={editNotes}
+                              onChange={(e) => setEditNotes(e.target.value)}
+                              maxLength={200}
+                            />
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-emerald-600"
+                              aria-label="Salvar horas"
+                              onClick={() => {
+                                const h = Number(editHours.replace(",", "."));
+                                if (!Number.isFinite(h) || h <= 0 || h > 24) {
+                                  toast.error("Informe horas válidas (0.01 a 24)");
+                                  return;
+                                }
+                                updateTimeLog(l.id, { hours: Math.round(h * 100) / 100, notes: editNotes.trim() || undefined });
+                                setEditingLogId(null);
+                                toast.success("Horas atualizadas!");
+                              }}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label="Cancelar edição" onClick={() => setEditingLogId(null)}>
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">{isOutro ? "OUTRO (Reunião / Outros)" : (t?.title ?? "Documento")}</p>
+                            <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{l.hours}h</b>{l.notes ? ` · ${l.notes}` : ""}</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-6 w-6"
+                              aria-label="Editar lançamento"
+                              onClick={() => {
+                                setEditingLogId(l.id);
+                                setEditHours(String(l.hours));
+                                setEditNotes(l.notes ?? "");
+                              }}
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-destructive" onClick={() => deleteTimeLog(l.id)} aria-label="Excluir lançamento">
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -404,8 +479,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 {weeklyByDoc.map((row) => (
                   <tr key={row.taskId}>
                     <td className="max-w-[220px] py-2.5 pr-3">
-                      <p className="truncate font-medium text-foreground">{row.task?.title ?? "Documento removido"}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">{row.task?.sandechCode || row.task?.projectCode}</p>
+                      <p className="truncate font-medium text-foreground">{row.taskId === OUTRO_TASK_ID ? "OUTRO (Reunião / Outros)" : (row.task?.title ?? "Documento removido")}</p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">{row.taskId === OUTRO_TASK_ID ? "OUTRO" : (row.task?.sandechCode || row.task?.projectCode)}</p>
                     </td>
                     {weekDays.map((d) => (
                       <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">

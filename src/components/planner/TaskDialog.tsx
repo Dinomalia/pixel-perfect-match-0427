@@ -243,7 +243,9 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
                       active
                         ? tag.toUpperCase() === "HOLD"
                           ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                          : "border-primary bg-primary text-primary-foreground"
+                          : tag.toLowerCase() === "retrabalho"
+                            ? "border-status-rework bg-status-rework/20 text-status-rework"
+                            : "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-muted/50 text-muted-foreground hover:bg-accent"
                     }`}
                   >

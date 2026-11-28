@@ -24,9 +24,12 @@ const CORE_STAGE_ORDER = new Map<string, number>([
 ]);
 
 function normalizeStages(list: Stage[]): Stage[] {
-  const withoutHold = list.filter((s) => s.name.trim().toLowerCase() !== "hold");
-  if (withoutHold.length === 0) return DEFAULT_STAGES;
-  return [...withoutHold]
+  const withoutHoldOrRework = list.filter((s) => {
+    const n = s.name.trim().toLowerCase();
+    return n !== "hold" && n !== "retrabalho";
+  });
+  if (withoutHoldOrRework.length === 0) return DEFAULT_STAGES;
+  return [...withoutHoldOrRework]
     .sort((a, b) => {
       const oa = CORE_STAGE_ORDER.get(a.name.trim().toLowerCase());
       const ob = CORE_STAGE_ORDER.get(b.name.trim().toLowerCase());
@@ -40,11 +43,21 @@ function normalizeStages(list: Stage[]): Stage[] {
 
 function migrateHoldTasks(list: Task[]): Task[] {
   return list.map((t) => {
-    if (t.status.trim().toLowerCase() !== "hold") return t;
+    const st = t.status.trim().toLowerCase();
+    if (st !== "hold" && st !== "retrabalho") return t;
+    const tag = st === "hold" ? "HOLD" : "Retrabalho";
     const prev = t.subtags ?? [];
-    const subtags = prev.some((x) => x.toUpperCase() === "HOLD") ? prev : ["HOLD", ...prev];
+    const subtags = prev.some((x) => x.toLowerCase() === tag.toLowerCase()) ? prev : [tag, ...prev];
     return { ...t, status: "Elaboração", subtags };
   });
+}
+
+function ensureCoreSubtags(tags: string[]): string[] {
+  const out = [...tags];
+  for (const req of ["HOLD", "Retrabalho"]) {
+    if (!out.some((x) => x.toLowerCase() === req.toLowerCase())) out.push(req);
+  }
+  return out;
 }
 
 export type DocType = { code: string; label: string };
@@ -333,6 +346,7 @@ type Ctx = {
   addSubtag: (name: string) => string;
   toggleTaskSubtag: (taskId: string, tag: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
+  updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes">>) => void;
   deleteTimeLog: (id: string) => void;
   activeTimer: { taskId: string; startedAt: number } | null;
   startTimer: (taskId: string) => void;
@@ -359,7 +373,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [parentProjects, setParentProjects] = useState<ParentProject[]>(SEED_PARENT_PROJECTS);
   const [projectPhases, setProjectPhases] = useState<ProjectPhase[]>(SEED_PHASES);
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
-  const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD"]);
+  const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD", "Retrabalho"]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
     try {
@@ -392,7 +406,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       parentProjects: SEED_PARENT_PROJECTS,
       projectPhases: SEED_PHASES,
       stages: DEFAULT_STAGES,
-      availableSubtags: ["HOLD"],
+      availableSubtags: ["HOLD", "Retrabalho"],
       timeLogs: [] as TimeLog[],
       companies: SEED_COMPANIES,
       revTrash: [] as TrashRevision[],
@@ -408,7 +422,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.parentProjects)) { setParentProjects(d.parentProjects); initial.parentProjects = d.parentProjects; }
         if (Array.isArray(d.projectPhases)) { setProjectPhases(d.projectPhases); initial.projectPhases = d.projectPhases; }
         if (Array.isArray(d.stages) && d.stages.length > 0) { const normSt = normalizeStages(d.stages); setStages(normSt); initial.stages = normSt; }
-        if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { setAvailableSubtags(d.availableSubtags); initial.availableSubtags = d.availableSubtags; }
+        if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { const ensured = ensureCoreSubtags(d.availableSubtags); setAvailableSubtags(ensured); initial.availableSubtags = ensured; }
         if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
         if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
@@ -428,7 +442,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(data.parentProjects)) setParentProjects(data.parentProjects as ParentProject[]);
         if (Array.isArray(data.projectPhases)) setProjectPhases(data.projectPhases as ProjectPhase[]);
         if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
-        if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(data.availableSubtags as string[]);
+        if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
         if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
         if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
         if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
@@ -691,6 +705,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTimeLogs((ls) => [created, ...ls]);
       return created;
     },
+    updateTimeLog: (id, patch) => setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l))),
     deleteTimeLog: (id) => setTimeLogs((ls) => ls.filter((l) => l.id !== id)),
     activeTimer,
     startTimer: (taskId) => {

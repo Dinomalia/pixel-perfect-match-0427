@@ -115,7 +115,9 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
                           "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
                           tag.toUpperCase() === "HOLD"
                             ? "border-amber-600/50 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                            : "border-primary/30 bg-primary/10 text-primary",
+                            : tag.toLowerCase() === "retrabalho"
+                              ? "border-status-rework/50 bg-status-rework/15 text-status-rework"
+                              : "border-primary/30 bg-primary/10 text-primary",
                         )}
                       >
                         {tag}
