@@ -45,7 +45,9 @@ function migrateHoldTasks(list: Task[]): Task[] {
   return list.map((t) => {
     const history = t.history?.map((h) => {
       const hs = h.status.trim().toLowerCase();
-      return hs === "hold" || hs === "retrabalho" ? { ...h, status: "Elaboração" } : h;
+      const statusFixed = hs === "hold" || hs === "retrabalho" ? "Elaboração" : h.status;
+      const completedAt = h.completedAt ?? (!h.reopened ? (h.archivedAt ? `${h.archivedAt.slice(0, 10)}T12:00:00.000Z` : new Date().toISOString()) : undefined);
+      return { ...h, status: statusFixed, completedAt };
     });
     const st = t.status.trim().toLowerCase();
     if (st !== "hold" && st !== "retrabalho") {
@@ -106,6 +108,7 @@ export type RevisionSnapshot = {
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
   completedAt?: string | undefined;
+  reopened?: boolean | undefined;
 };
 
 export type Task = {
@@ -135,6 +138,7 @@ export type Task = {
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
+  reopened?: boolean | undefined;
 };
 
 export type TrashRevision = { id: string; taskId: string; taskTitle: string; snap: RevisionSnapshot; wasCurrent: boolean; deletedAt: string };
@@ -166,6 +170,7 @@ export function snapshotOf(t: Task, archivedAt: string): RevisionSnapshot {
     checklist: t.checklist?.map((c) => ({ ...c })),
     showChecklistOnCard: t.showChecklistOnCard,
     completedAt: t.completedAt,
+    reopened: t.reopened,
   };
 }
 
@@ -191,6 +196,7 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
     checklist: s.checklist?.map((c) => ({ ...c })),
     showChecklistOnCard: s.showChecklistOnCard,
     completedAt: s.completedAt,
+    reopened: s.reopened,
   };
 }
 
@@ -634,11 +640,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setUndoStack((u) => [...u, { kind: "card", id, title: x.title, rev: revOf(x), status: x.status, deletedAt: d }]);
     },
     moveTask: (id, status) => setTasks((ts) => ts.map((x) => x.id === id ? updateRevision(x, { ...selectRevision(x, activeRevisions[id]), status }) : x)),
-    toggleCompleteTask: (id) => setTasks((ts) => ts.map((x) => (
-      x.id === id
-        ? { ...x, completedAt: x.completedAt ? undefined : new Date().toISOString(), status: x.completedAt ? x.status : "Aprovado" }
-        : x
-    ))),
+    toggleCompleteTask: (id) => setTasks((ts) => ts.map((x) => {
+      if (x.id !== id) return x;
+      const selected = selectRevision(x, activeRevisions[id]);
+      const nextCompletedAt = selected.completedAt ? undefined : new Date().toISOString();
+      return updateRevision(x, {
+        ...selected,
+        completedAt: nextCompletedAt,
+        reopened: nextCompletedAt ? undefined : true,
+        status: nextCompletedAt ? "Aprovado" : selected.status,
+      });
+    })),
     newRevision: (id, i) => {
       const existing = allTasks.find((x) => x.id === id);
       if (!existing || i.rev === revOf(existing) || existing.history?.some((h) => h.rev === i.rev)) return;
