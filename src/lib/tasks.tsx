@@ -139,6 +139,7 @@ export type Task = {
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
   reopened?: boolean | undefined;
+  isLatestCompleted?: boolean | undefined;
 };
 
 export type TrashRevision = { id: string; taskId: string; taskTitle: string; snap: RevisionSnapshot; wasCurrent: boolean; deletedAt: string };
@@ -201,15 +202,21 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
 }
 
 export function selectRevision(t: Task, rev?: string): Task {
+  const latestDone = Boolean(t.completedAt);
   const selected = t.history?.find((h) => h.rev === rev);
-  if (!selected || rev === revOf(t)) return { ...t, activeRevisionId: revOf(t) };
-  return { ...applySnapshot(t, selected), activeRevisionId: selected.rev, history: [...(t.history ?? []).filter((h) => h.rev !== selected.rev), snapshotOf(t, "")] };
+  if (!selected || rev === revOf(t)) return { ...t, activeRevisionId: revOf(t), isLatestCompleted: latestDone };
+  return {
+    ...applySnapshot(t, selected),
+    activeRevisionId: selected.rev,
+    isLatestCompleted: latestDone,
+    history: [...(t.history ?? []).filter((h) => h.rev !== selected.rev), snapshotOf(t, "")],
+  };
 }
 
 export function updateRevision(t: Task, edited: Task): Task {
   const rev = edited.activeRevisionId ?? revOf(edited);
   if (rev === revOf(t)) {
-    const { activeRevisionId: _active, ...data } = edited;
+    const { activeRevisionId: _active, isLatestCompleted: _latest, ...data } = edited;
     return { ...data, revision: revOf(t), history: t.history, deletedAt: t.deletedAt };
   }
   if (!t.history?.some((h) => h.rev === rev)) return t;

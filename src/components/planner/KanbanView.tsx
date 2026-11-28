@@ -15,8 +15,9 @@ type Col = { key: string; title: string; sub?: string | undefined; dot?: string 
 
 export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onEdit, onNew }: { groupBy: GroupBy; me?: string; hideRevisionLayers?: boolean; showCompleted?: boolean; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
   const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
-  const visibleTasks = showCompleted ? filtered : filtered.filter((t) => !t.completedAt);
-  const sortActiveFirst = (list: Task[]) => [...list].sort((a, b) => Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)));
+  const isCardDone = (t: Task) => t.isLatestCompleted ?? Boolean(t.completedAt);
+  const visibleTasks = showCompleted ? filtered : filtered.filter((t) => !isCardDone(t));
+  const sortActiveFirst = (list: Task[]) => [...list].sort((a, b) => Number(isCardDone(a)) - Number(isCardDone(b)));
   const [over, setOver] = useState<string | null>(null);
   const [revTask, setRevTask] = useState<Task | null>(null);
   const [viewTask, setViewTask] = useState<Task | null>(null);
@@ -75,11 +76,10 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
           <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
             {c.items.map((t) => {
               const hist = t.history ?? [];
-              const visibleHist = hist.filter((h) => showCompleted || !h.completedAt);
-              const n = visibleHist.length;
-              const back = visibleHist[n - 1];
+              const n = hist.length;
+              const back = hist[n - 1];
               const isCardCollapsed = hideRevisionLayers || Boolean(collapsedRevs[t.id]);
-              const layers = isCardCollapsed ? [] : visibleHist.slice(-2);
+              const layers = isCardCollapsed ? [] : hist.slice(-2);
               const qr = !!t.qualityRework;
               const cardStyle = getStatusStyle(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
@@ -111,7 +111,23 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                   <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{companyOf(t.projectCode)?.name} • {t.projectCode}</p>
                   <div className="flex items-center gap-1">
                     {t.completedAt && <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Concluído</span>}
-                    <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(t)}</span>
+                    <span className="inline-flex items-center gap-0.5 rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">
+                      Rev. {revOf(t)}
+                      {n > 0 && (
+                        <button
+                          type="button"
+                          title={isCardCollapsed ? "Empilhar revisões antigas" : "Desempilhar revisões antigas"}
+                          aria-label={isCardCollapsed ? "Empilhar revisões antigas" : "Desempilhar revisões antigas"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCollapsedRevs((prev) => ({ ...prev, [t.id]: !isCardCollapsed }));
+                          }}
+                          className="ml-0.5 rounded p-0.5 hover:bg-primary-foreground/20"
+                        >
+                          {isCardCollapsed ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+                        </button>
+                      )}
+                    </span>
                     <DocTypeBadge type={t.docType} />
                   </div>
                 </div>
@@ -189,25 +205,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                     <AssigneePicker task={t} />
                   </div>
                 </div>
-                 {back && (
-                   <div className="flex items-center justify-between gap-2">
-                     <Button type="button" variant="link" onClick={(e) => { e.stopPropagation(); swapRevision(t.id, back.rev); }} className="h-auto p-0 text-[11px] text-muted-foreground underline-offset-2 hover:text-primary hover:underline">🗂 {n} revis{n === 1 ? "ão anterior" : "ões anteriores"}</Button>
-                     <Button
-                       type="button"
-                       size="icon"
-                       variant="ghost"
-                       className="h-5 w-5 text-muted-foreground"
-                       title={isCardCollapsed ? "Mostrar revisões empilhadas" : "Esconder revisões empilhadas"}
-                       aria-label={isCardCollapsed ? "Mostrar revisões empilhadas" : "Esconder revisões empilhadas"}
-                       onClick={(e) => {
-                         e.stopPropagation();
-                         setCollapsedRevs((prev) => ({ ...prev, [t.id]: !isCardCollapsed }));
-                       }}
-                     >
-                       {isCardCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-                     </Button>
-                   </div>
-                 )}
+                 {back && <Button type="button" variant="link" onClick={(e) => { e.stopPropagation(); swapRevision(t.id, back.rev); }} className="h-auto p-0 text-[11px] text-muted-foreground underline-offset-2 hover:text-primary hover:underline">🗂 {n} revis{n === 1 ? "ão anterior" : "ões anteriores"}</Button>}
               </article>
               </ContextMenuTrigger>
               <ContextMenuContent>
