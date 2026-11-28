@@ -44,7 +44,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
     const peopleIds = new Set(people.map((p) => p.id));
     const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => !t.assignees.some((id) => peopleIds.has(id))));
     cols = [
-      { key: UNASSIGNED, title: "Deslocado", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems },
+      { key: UNASSIGNED, title: "Desalocado", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems },
       ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
     ];
   } else {
