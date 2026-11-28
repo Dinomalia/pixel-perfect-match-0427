@@ -357,6 +357,8 @@ type Ctx = {
   clearAssignmentNotifications: (personId: string) => void;
   docTypes: string[];
   addDocType: (code: string, label: string) => void;
+  updateDocType: (oldCode: string, newCode: string, newLabel: string) => void;
+  deleteDocType: (code: string) => void;
   filtered: Task[];
   filters: Filters;
   setFilters: (f: Partial<Filters>) => void;
@@ -440,6 +442,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [people, setPeople] = useState<Person[]>(PEOPLE);
   registerPeople(people);
   const [customDocTypes, setCustomDocTypes] = useState<DocType[]>([]);
+  const [hiddenDocTypes, setHiddenDocTypes] = useState<string[]>([]);
   registerDocTypes(customDocTypes);
   const [loaded, setLoaded] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(true);
@@ -465,6 +468,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       revTrash: [] as TrashRevision[],
       people: PEOPLE,
       customDocTypes: [] as DocType[],
+      hiddenDocTypes: [] as string[],
     };
     try {
       const raw = localStorage.getItem(KEY);
@@ -482,6 +486,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
         if (Array.isArray(d.people)) { setPeople(d.people); initial.people = d.people; }
         if (Array.isArray(d.customDocTypes)) { setCustomDocTypes(d.customDocTypes); initial.customDocTypes = d.customDocTypes; }
+        if (Array.isArray(d.hiddenDocTypes)) { setHiddenDocTypes(d.hiddenDocTypes); initial.hiddenDocTypes = d.hiddenDocTypes; }
       }
     } catch { }
     setLoaded(true);
@@ -500,6 +505,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
       if (Array.isArray(data.people)) setPeople(data.people as Person[]);
       if (Array.isArray(data.customDocTypes)) setCustomDocTypes(data.customDocTypes as DocType[]);
+      if (Array.isArray(data.hiddenDocTypes)) setHiddenDocTypes(data.hiddenDocTypes as string[]);
     };
 
     let cancelled = false;
@@ -560,7 +566,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
     localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
@@ -584,7 +590,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       pendingSave.current = false;
       clearTimeout(timer);
     };
-  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -594,11 +600,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const phaseOf = (phaseId?: string) => projectPhases.find((ph) => ph.id === phaseId);
 
   const docTypes = useMemo(() => {
-    const s = new Set(DEFAULT_DOC_TYPES.map((d) => d.code));
-    customDocTypes.forEach((d) => s.add(d.code));
-    tasks.forEach((t) => t.docType && s.add(t.docType));
+    const hidden = new Set(hiddenDocTypes);
+    const s = new Set(DEFAULT_DOC_TYPES.map((d) => d.code).filter((c) => !hidden.has(c)));
+    customDocTypes.forEach((d) => { if (!hidden.has(d.code)) s.add(d.code); });
+    tasks.forEach((t) => { if (t.docType && !hidden.has(t.docType)) s.add(t.docType); });
     return [...s];
-  }, [tasks, customDocTypes]);
+  }, [tasks, customDocTypes, hiddenDocTypes]);
 
   const filtered = useMemo(() => {
     const q = filters.search.toLowerCase().trim();
@@ -682,8 +689,33 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     companies, docTypes, filtered, filters, companyOf, phaseOf,
     addDocType: (code, label) => {
       const c = code.trim().toUpperCase(); const l = label.trim();
-      if (!c || !l || DEFAULT_DOC_TYPES.some((d) => d.code === c)) return;
+      if (!c || !l) return;
+      setHiddenDocTypes((hs) => hs.filter((x) => x !== c));
       setCustomDocTypes((ds) => [...ds.filter((d) => d.code !== c), { code: c, label: l }]);
+    },
+    updateDocType: (oldCode, newCode, newLabel) => {
+      const oldC = oldCode.trim();
+      const c = newCode.trim().toUpperCase();
+      const l = newLabel.trim();
+      if (!oldC || !c || !l) return;
+      setHiddenDocTypes((hs) => {
+        const filteredHs = hs.filter((x) => x !== c);
+        return oldC !== c && DEFAULT_DOC_TYPES.some((d) => d.code === oldC) && !filteredHs.includes(oldC)
+          ? [...filteredHs, oldC]
+          : filteredHs;
+      });
+      setCustomDocTypes((ds) => [...ds.filter((d) => d.code !== oldC && d.code !== c), { code: c, label: l }]);
+      if (oldC !== c) {
+        setTasks((ts) => ts.map((t) => (t.docType === oldC ? { ...t, docType: c } : t)));
+      }
+    },
+    deleteDocType: (code) => {
+      const target = code.trim();
+      if (!target) return;
+      const fallback = docTypes.find((d) => d !== target) ?? "Card Padrão";
+      setCustomDocTypes((ds) => ds.filter((d) => d.code !== target));
+      setHiddenDocTypes((hs) => (hs.includes(target) ? hs : [...hs, target]));
+      setTasks((ts) => ts.map((t) => (t.docType === target ? { ...t, docType: fallback } : t)));
     },
     setFilters: (f) => setF((p) => ({ ...p, ...f })),
     upsertTask: (task) => {
@@ -973,7 +1005,7 @@ export const initials = (name: string) => { const w = name.trim().split(/\s+/).f
 export const fmtDate = (d: string) => (d ? d.split("-").reverse().join("/") : "—");
 let customDocTypesState: DocType[] = [];
 export const registerDocTypes = (ds: DocType[]) => { customDocTypesState = ds; };
-export const docLabel = (code: string) => DEFAULT_DOC_TYPES.find((d) => d.code === code)?.label ?? customDocTypesState.find((d) => d.code === code)?.label ?? "Tipo customizado";
+export const docLabel = (code: string) => customDocTypesState.find((d) => d.code === code)?.label ?? DEFAULT_DOC_TYPES.find((d) => d.code === code)?.label ?? "Tipo customizado";
 
 export const daysUntil = (d: string) => {
   if (!d) return Infinity;

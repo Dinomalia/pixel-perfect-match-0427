@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { toastDeleted } from "./Trash";
-import { Copy, Plus, Tag } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { copyPath } from "./Shared";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ const NEW = "__new__";
 const NONE = "__none__";
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
-  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, addDocType, upsertTask, addProject, addPhase, renamePhase, addCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addPhase, renamePhase, addCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
     dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
@@ -41,6 +41,9 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   const [renamingPhase, setRenamingPhase] = useState(false);
   const [customType, setCustomType] = useState("");
   const [customTypeName, setCustomTypeName] = useState("");
+  const [editingDocType, setEditingDocType] = useState(false);
+  const [editTypeCode, setEditTypeCode] = useState("");
+  const [editTypeName, setEditTypeName] = useState("");
   const [newSubtag, setNewSubtag] = useState("");
 
   useEffect(() => {
@@ -174,13 +177,95 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
           </div>
           <div className="space-y-1.5">
             <Label>3. Tipo de documento</Label>
-            <Select value={form.docType} onValueChange={(v) => set("docType", v)}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-              <SelectContent>
-                {docTypes.map((d) => <SelectItem key={d} value={d}>{d} — {docLabel(d)}</SelectItem>)}
-                <SelectItem value={NEW}>+ Tipo customizado</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <Select value={form.docType} onValueChange={(v) => { set("docType", v); setEditingDocType(false); }}>
+                <SelectTrigger className="flex-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectContent>
+                  {docTypes.map((d) => <SelectItem key={d} value={d}>{d} — {docLabel(d)}</SelectItem>)}
+                  <SelectItem value={NEW}>+ Tipo customizado</SelectItem>
+                </SelectContent>
+              </Select>
+              {form.docType && form.docType !== NEW && (
+                <>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="h-9 w-9 shrink-0"
+                    title="Editar tipo de documento"
+                    aria-label="Editar tipo de documento"
+                    onClick={() => {
+                      setEditTypeCode(form.docType);
+                      setEditTypeName(docLabel(form.docType));
+                      setEditingDocType((v) => !v);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  {docTypes.length > 1 && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-9 w-9 shrink-0 text-destructive hover:text-destructive"
+                      title="Excluir tipo de documento"
+                      aria-label="Excluir tipo de documento"
+                      onClick={() => {
+                        if (window.confirm(`Deseja excluir o tipo "${form.docType} — ${docLabel(form.docType)}"?`)) {
+                          const removed = form.docType;
+                          const next = docTypes.find((d) => d !== removed) ?? "";
+                          deleteDocType(removed);
+                          set("docType", next);
+                          setEditingDocType(false);
+                          toast.success(`Tipo ${removed} excluído`);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+            {editingDocType && form.docType && form.docType !== NEW && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/30 p-2">
+                <Input
+                  className="h-8 w-24 text-xs uppercase"
+                  placeholder="Sigla"
+                  value={editTypeCode}
+                  onChange={(e) => setEditTypeCode(e.target.value)}
+                  maxLength={10}
+                />
+                <Input
+                  className="h-8 min-w-[140px] flex-1 text-xs"
+                  placeholder="Nome do tipo"
+                  value={editTypeName}
+                  onChange={(e) => setEditTypeName(e.target.value)}
+                  maxLength={60}
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 text-emerald-600"
+                  aria-label="Salvar tipo"
+                  onClick={() => {
+                    const c = editTypeCode.trim().toUpperCase();
+                    const n = editTypeName.trim();
+                    if (!c || !n) { toast.error("Informe sigla e nome do tipo"); return; }
+                    updateDocType(form.docType, c, n);
+                    set("docType", c);
+                    setEditingDocType(false);
+                    toast.success("Tipo de documento atualizado!");
+                  }}
+                >
+                  <Check className="h-4 w-4" />
+                </Button>
+                <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="Cancelar edição do tipo" onClick={() => setEditingDocType(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
           {form.docType === NEW ? (
             <>

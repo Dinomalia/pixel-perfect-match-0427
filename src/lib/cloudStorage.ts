@@ -14,6 +14,7 @@ export type CloudPlannerPayload = {
   revTrash?: unknown[];
   people?: unknown[];
   customDocTypes?: unknown[];
+  hiddenDocTypes?: string[];
 };
 
 export async function loadCloudState(): Promise<{ data: CloudPlannerPayload | null; error: string | null }> {
