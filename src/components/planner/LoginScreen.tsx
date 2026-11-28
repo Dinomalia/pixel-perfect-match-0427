@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, KanbanSquare, Loader2, Lock } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, KanbanSquare, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,10 +37,11 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [accepted, setAccepted] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || accepted) return;
     const clean = password.trim();
     if (!clean) {
       setError("Informe a senha.");
@@ -62,7 +63,8 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
         sessionStorage.setItem(AUTH_KEY, clean);
       } catch {}
       setLoading(false);
-      onSuccess();
+      setAccepted(true);
+      window.setTimeout(() => onSuccess(), 300);
       return;
     }
     setLoading(false);
@@ -104,7 +106,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
                 }}
                 placeholder="Digite a senha"
                 autoFocus
-                disabled={loading}
+                disabled={loading || accepted}
                 className="pr-10"
               />
               <button
@@ -117,9 +119,27 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
               </button>
             </div>
             {error && <p className="text-xs font-medium text-destructive">{error}</p>}
+            {loading && (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                Verificando senha no servidor...
+              </p>
+            )}
+            {accepted && (
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Senha aceita! Carregando painel...
+              </p>
+            )}
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Entrando...</> : "Entrar"}
+          <Button type="submit" className="w-full" disabled={loading || accepted}>
+            {accepted ? (
+              <><CheckCircle2 className="mr-2 h-4 w-4" />Senha aceita! Entrando...</>
+            ) : loading ? (
+              <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Verificando...</>
+            ) : (
+              "Entrar"
+            )}
           </Button>
         </form>
       </div>

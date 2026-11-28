@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, KanbanSquare, LogOut, UserPlus, Users } from "lucide-react";
+import { ArrowRight, KanbanSquare, Loader2, LogOut, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ export function SelectPersonScreen({
   onSelect: (personId: string) => void;
   onLogout?: (() => void) | undefined;
 }) {
-  const { people, addPerson } = useTasks();
+  const { people, addPerson, cloudSyncing } = useTasks();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
@@ -61,10 +61,18 @@ export function SelectPersonScreen({
 
         <div className="space-y-4 p-6">
           <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-              <Users className="h-4 w-4 text-primary" />
-              Quem está acessando?
-            </h2>
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                <Users className="h-4 w-4 text-primary" />
+                Quem está acessando?
+              </h2>
+              {cloudSyncing && (
+                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                  Sincronizando equipe da nuvem...
+                </p>
+              )}
+            </div>
             <Button
               type="button"
               variant={adding ? "secondary" : "outline"}

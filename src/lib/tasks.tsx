@@ -397,6 +397,7 @@ type Ctx = {
   companyOf: (projectCode: string) => Company | undefined;
   people: Person[];
   addPerson: (name: string, role: string) => Person;
+  cloudSyncing: boolean;
 };
 
 const g = globalThis as unknown as { __tasksCtx?: Context<Ctx | null> };
@@ -437,6 +438,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [customDocTypes, setCustomDocTypes] = useState<DocType[]>([]);
   registerDocTypes(customDocTypes);
   const [loaded, setLoaded] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(true);
   const cloudReady = useRef(false);
   const skipNextCloudSave = useRef(false);
   const pendingSave = useRef(false);
@@ -496,7 +498,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     loadCloudState().then(({ data, error }) => {
-      if (cancelled || error) return;
+      if (cancelled) return;
+      setCloudSyncing(false);
+      if (error) return;
       if (data && (Array.isArray(data.tasks) || Array.isArray(data.projects) || Array.isArray(data.companies))) {
         lastCloudJson.current = JSON.stringify(data);
         applyRemote(data);
@@ -875,6 +879,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return id;
     },
     people,
+    cloudSyncing,
     addPerson: (name, role) => {
       const p: Person = { id: `p${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name.trim(), role: role.trim(), email: "" };
       setPeople((ps) => (ps.some((x) => x.name.toLowerCase() === p.name.toLowerCase()) ? ps : [...ps, p]));
