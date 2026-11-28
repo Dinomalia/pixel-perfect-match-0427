@@ -31,6 +31,7 @@ interface ParsedRow {
   dueDate: string;
   notes?: string | undefined;
   checklist: ChecklistItem[];
+  subtags: string[];
   isDuplicate: boolean;
 }
 
@@ -51,7 +52,6 @@ const STAGE_LABEL_MAP: Record<string, string> = {
   "em aprovação": "Em Aprovação",
   "em aprovacao": "Em Aprovação",
   "aprovado": "Aprovado",
-  "hold": "Hold",
 };
 
 function norm(s: string): string {
@@ -96,23 +96,28 @@ function parseCategory(cat: string): { company?: string; projectCode?: string; p
   return { projectCode: clean.toUpperCase(), projectName: clean };
 }
 
-function parseLabels(raw: string): { docType?: string | undefined; stageName?: string | undefined } {
+function parseLabels(raw: string): { docType?: string | undefined; stageName?: string | undefined; subtags: string[] } {
   const tokens = raw.split(/[;,]/).map((t) => t.trim()).filter(Boolean);
   let docType: string | undefined;
   let stageName: string | undefined;
+  const subtags: string[] = [];
 
   for (const tok of tokens) {
     const lower = tok.toLowerCase();
+    if (lower === "hold") {
+      if (!subtags.includes("HOLD")) subtags.push("HOLD");
+      continue;
+    }
     if (!stageName && STAGE_LABEL_MAP[lower]) {
       stageName = STAGE_LABEL_MAP[lower];
       continue;
     }
     if (!docType) {
       const matched = KNOWN_DISCIPLINES.find((d) => d.toLowerCase() === lower);
-      if (matched) docType = matched;
+      if (matched) { docType = matched; continue; }
     }
   }
-  return { docType, stageName };
+  return { docType, stageName, subtags };
 }
 
 function extractNotesFields(notes: string) {
@@ -264,7 +269,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const doneCount = doneCountMatch ? Number(doneCountMatch[1]) : 0;
 
       const bracketMatch = titleRaw.match(/^\[([A-Za-z0-9_-]{2,8})\]\s*(.+)$/);
-      const { docType: labelDocType, stageName } = parseLabels(labelsRaw);
+      const { docType: labelDocType, stageName, subtags } = parseLabels(labelsRaw);
       const docType = bracketMatch?.[1]?.toUpperCase() ?? labelDocType ?? "Card Padrão";
       const cleanTitle = (bracketMatch?.[2] ?? titleRaw).trim();
 
@@ -314,6 +319,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         dueDate: parseExcelDate(rawGet(rawRow, "Data de conclusão", "Due Date")) || new Date().toISOString().slice(0, 10),
         notes: notesRaw || undefined,
         checklist,
+        subtags,
         isDuplicate,
       });
     }
@@ -413,6 +419,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         notes: r.notes ?? existing?.notes ?? "",
         checklist: r.checklist.length > 0 ? r.checklist : existing?.checklist,
         showChecklistOnCard: r.checklist.length > 0 ? true : existing?.showChecklistOnCard,
+        subtags: r.subtags.length > 0 ? r.subtags : existing?.subtags,
         history: existing?.history,
       };
       toUpsert.push(nextTask);

@@ -105,6 +105,23 @@ export function KanbanView({ groupBy, me, onEdit, onNew }: { groupBy: GroupBy; m
                   <p className="truncate font-mono text-[10px] font-medium text-muted-foreground">{t.sandechCode}</p>
                 )}
                 <h3 className="text-sm font-semibold leading-snug">{t.title}</h3>
+                {(t.subtags?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {t.subtags!.map((tag) => (
+                      <span
+                        key={tag}
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                          tag.toUpperCase() === "HOLD"
+                            ? "border-amber-600/50 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                            : "border-primary/30 bg-primary/10 text-primary",
+                        )}
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {qr && <span className="inline-flex items-center gap-1 rounded-md border border-status-rework/50 bg-status-rework/15 px-2 py-0.5 text-[11px] font-semibold text-status-rework"><ShieldAlert className="h-3 w-3" />Retrabalho Qualidade</span>}
                 {t.notes && <p className="line-clamp-2 text-xs text-muted-foreground">{t.notes}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2">

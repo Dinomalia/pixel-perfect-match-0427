@@ -1,7 +1,9 @@
-import { Building2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Square, Tag, Users, Briefcase } from "lucide-react";
+import { useState } from "react";
+import { Building2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, Square, Tag, Users, Briefcase } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { docLabel, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
@@ -35,7 +37,8 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
 }
 
 export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
-  const { companyOf, projects, tasks, phaseOf, stages, activeTimer, startTimer, stopTimer } = useTasks();
+  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, activeTimer, startTimer, stopTimer } = useTasks();
+  const [newTag, setNewTag] = useState("");
   if (!initial) return null;
   const task = tasks.find((x) => x.id === initial.id) ?? initial;
   const project = projects.find((p) => p.code === task.projectCode);
@@ -91,6 +94,64 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
+          <section className="space-y-2">
+            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Tag className="h-3.5 w-3.5" />Subtags</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {availableSubtags.map((tag) => {
+                const active = (task.subtags ?? []).some((s) => s.toLowerCase() === tag.toLowerCase());
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleTaskSubtag(task.id, tag)}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
+                      active
+                        ? tag.toUpperCase() === "HOLD"
+                          ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                          : "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-muted/50 text-muted-foreground hover:bg-accent",
+                    )}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex gap-2">
+              <Input
+                className="h-8 text-xs"
+                placeholder="Nova subtag..."
+                value={newTag}
+                onChange={(e) => setNewTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const created = addSubtag(newTag);
+                    if (created) {
+                      if (!(task.subtags ?? []).some((s) => s.toLowerCase() === created.toLowerCase())) toggleTaskSubtag(task.id, created);
+                      setNewTag("");
+                    }
+                  }
+                }}
+                maxLength={40}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs"
+                onClick={() => {
+                  const created = addSubtag(newTag);
+                  if (!created) return;
+                  if (!(task.subtags ?? []).some((s) => s.toLowerCase() === created.toLowerCase())) toggleTaskSubtag(task.id, created);
+                  setNewTag("");
+                }}
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />Criar subtag
+              </Button>
+            </div>
+          </section>
           <section className="space-y-2">
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><NotebookPen className="h-3.5 w-3.5" />Descrição / Observações</h3>
             <div className="whitespace-pre-wrap rounded-lg border border-border bg-muted/50 p-3 text-sm">{task.notes?.trim() ? task.notes : <span className="text-muted-foreground">Sem descrição.</span>}</div>

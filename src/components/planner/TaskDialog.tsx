@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { toastDeleted } from "./Trash";
-import { Copy } from "lucide-react";
+import { Copy, Plus, Tag } from "lucide-react";
 import { copyPath } from "./Shared";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -26,10 +26,10 @@ const NEW = "__new__";
 const NONE = "__none__";
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
-  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, addDocType, upsertTask, addProject, addPhase, renamePhase, addCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, addDocType, upsertTask, addProject, addPhase, renamePhase, addCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
-    dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "",
+    dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
   });
   const [form, setForm] = useState<Task>(blank);
   const [companyId, setCompanyId] = useState("");
@@ -41,6 +41,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   const [renamingPhase, setRenamingPhase] = useState(false);
   const [customType, setCustomType] = useState("");
   const [customTypeName, setCustomTypeName] = useState("");
+  const [newSubtag, setNewSubtag] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +52,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
       f.projectCode = proj;
       if (filters.phase !== "all") f.phaseId = filters.phase;
     }
-    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName("");
+    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task, defaultStatus]);
 
@@ -98,6 +99,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
       phaseId,
       sandechCode: form.sandechCode?.trim() || undefined,
       clientCode: form.clientCode?.trim() || undefined,
+      subtags: form.subtags ?? [],
       id: form.id || `t${Date.now()}`,
     });
     toast.success(form.id ? "Documento atualizado" : "Documento criado");
@@ -223,6 +225,66 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
           <div className="sm:col-span-2 grid gap-3 rounded-md border border-status-rework/40 bg-status-rework/5 p-3 sm:grid-cols-[180px_1fr]">
             <div className="space-y-1.5"><Label>Retrabalho Qualidade (ocorrências)</Label><Input type="number" min={0} max={99} value={form.qualityRework ?? 0} onChange={(e) => set("qualityRework", Math.max(0, Math.min(99, Number(e.target.value) || 0)))} /></div>
             <div className="space-y-1.5"><Label>Motivos</Label><Input value={form.qualityReworkNote ?? ""} onChange={(e) => set("qualityReworkNote", e.target.value)} maxLength={300} placeholder="Ex.: inconsistência de tag, norma não atendida" /></div>
+          </div>
+          <div className="sm:col-span-2 space-y-2">
+            <Label className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" />Subtags (ex.: HOLD)</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {availableSubtags.map((tag) => {
+                const active = (form.subtags ?? []).some((s) => s.toLowerCase() === tag.toLowerCase());
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      const prev = form.subtags ?? [];
+                      set("subtags", active ? prev.filter((s) => s.toLowerCase() !== tag.toLowerCase()) : [...prev, tag]);
+                    }}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                      active
+                        ? tag.toUpperCase() === "HOLD"
+                          ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                          : "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-muted/50 text-muted-foreground hover:bg-accent"
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Nova subtag (ex.: Aguardando Cliente)"
+                value={newSubtag}
+                onChange={(e) => setNewSubtag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const created = addSubtag(newSubtag);
+                    if (created) {
+                      const prev = form.subtags ?? [];
+                      if (!prev.some((s) => s.toLowerCase() === created.toLowerCase())) set("subtags", [...prev, created]);
+                      setNewSubtag("");
+                    }
+                  }
+                }}
+                maxLength={40}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const created = addSubtag(newSubtag);
+                  if (!created) return;
+                  const prev = form.subtags ?? [];
+                  if (!prev.some((s) => s.toLowerCase() === created.toLowerCase())) set("subtags", [...prev, created]);
+                  setNewSubtag("");
+                }}
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />Criar subtag
+              </Button>
+            </div>
           </div>
           <div className="sm:col-span-2 space-y-1.5"><Label>Descrição / Observações</Label><Textarea rows={3} value={form.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} /></div>
         </div>

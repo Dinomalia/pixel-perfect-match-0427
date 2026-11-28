@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { loadCloudState, saveCloudState } from "./cloudStorage";
 
-export const STATUSES = ["Elaboração", "Verificação", "Qualidade", "Retrabalho", "Em Aprovação", "Aprovado", "Hold"] as const;
+export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
 export const PRIORITIES = ["Baixa", "Média", "Alta", "Crítica"] as const;
 export type Priority = (typeof PRIORITIES)[number];
@@ -10,12 +10,42 @@ export type Stage = { id: string; name: string; color: string; orderIndex: numbe
 export const DEFAULT_STAGES: Stage[] = [
   { id: "st-elaboracao", name: "Elaboração", color: "#eab308", orderIndex: 0 },
   { id: "st-verificacao", name: "Verificação", color: "#8b5cf6", orderIndex: 1 },
-  { id: "st-qualidade", name: "Qualidade", color: "#3b82f6", orderIndex: 2 },
-  { id: "st-retrabalho", name: "Retrabalho", color: "#f97316", orderIndex: 3 },
-  { id: "st-aprovacao", name: "Em Aprovação", color: "#06b6d4", orderIndex: 4 },
-  { id: "st-aprovado", name: "Aprovado", color: "#22c55e", orderIndex: 5 },
-  { id: "st-hold", name: "Hold", color: "#64748b", orderIndex: 6 },
+  { id: "st-aprovacao", name: "Em Aprovação", color: "#06b6d4", orderIndex: 2 },
+  { id: "st-qualidade", name: "Qualidade", color: "#3b82f6", orderIndex: 3 },
+  { id: "st-aprovado", name: "Aprovado", color: "#22c55e", orderIndex: 4 },
 ];
+
+const CORE_STAGE_ORDER = new Map<string, number>([
+  ["elaboração", 0],
+  ["verificação", 1],
+  ["em aprovação", 2],
+  ["qualidade", 3],
+  ["aprovado", 4],
+]);
+
+function normalizeStages(list: Stage[]): Stage[] {
+  const withoutHold = list.filter((s) => s.name.trim().toLowerCase() !== "hold");
+  if (withoutHold.length === 0) return DEFAULT_STAGES;
+  return [...withoutHold]
+    .sort((a, b) => {
+      const oa = CORE_STAGE_ORDER.get(a.name.trim().toLowerCase());
+      const ob = CORE_STAGE_ORDER.get(b.name.trim().toLowerCase());
+      if (oa !== undefined && ob !== undefined) return oa - ob;
+      if (oa !== undefined) return -1;
+      if (ob !== undefined) return 1;
+      return a.orderIndex - b.orderIndex;
+    })
+    .map((s, idx) => ({ ...s, orderIndex: idx }));
+}
+
+function migrateHoldTasks(list: Task[]): Task[] {
+  return list.map((t) => {
+    if (t.status.trim().toLowerCase() !== "hold") return t;
+    const prev = t.subtags ?? [];
+    const subtags = prev.some((x) => x.toUpperCase() === "HOLD") ? prev : ["HOLD", ...prev];
+    return { ...t, status: "Elaboração", subtags };
+  });
+}
 
 export type DocType = { code: string; label: string };
 export const DEFAULT_DOC_TYPES: DocType[] = [
@@ -55,6 +85,7 @@ export type RevisionSnapshot = {
   qualityReworkNote?: string | undefined;
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
+  subtags?: string[] | undefined;
 };
 
 export type Task = {
@@ -82,6 +113,7 @@ export type Task = {
   folderPath?: string | undefined;
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
+  subtags?: string[] | undefined;
 };
 
 export type TrashRevision = { id: string; taskId: string; taskTitle: string; snap: RevisionSnapshot; wasCurrent: boolean; deletedAt: string };
@@ -295,6 +327,9 @@ type Ctx = {
   addStage: (name: string, color: string) => Stage;
   updateStage: (id: string, patch: Partial<Pick<Stage, "name" | "color">>) => void;
   deleteStage: (id: string) => void;
+  availableSubtags: string[];
+  addSubtag: (name: string) => string;
+  toggleTaskSubtag: (taskId: string, tag: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
   deleteTimeLog: (id: string) => void;
   activeTimer: { taskId: string; startedAt: number } | null;
@@ -322,6 +357,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [parentProjects, setParentProjects] = useState<ParentProject[]>(SEED_PARENT_PROJECTS);
   const [projectPhases, setProjectPhases] = useState<ProjectPhase[]>(SEED_PHASES);
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
+  const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD"]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
     try {
@@ -354,6 +390,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       parentProjects: SEED_PARENT_PROJECTS,
       projectPhases: SEED_PHASES,
       stages: DEFAULT_STAGES,
+      availableSubtags: ["HOLD"],
       timeLogs: [] as TimeLog[],
       companies: SEED_COMPANIES,
       revTrash: [] as TrashRevision[],
@@ -364,11 +401,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const d = JSON.parse(raw);
-        if (Array.isArray(d.tasks)) { setTasks(d.tasks); initial.tasks = d.tasks; }
+        if (Array.isArray(d.tasks)) { const migrated = migrateHoldTasks(d.tasks); setTasks(migrated); initial.tasks = migrated; }
         if (Array.isArray(d.projects)) { setProjects(d.projects); initial.projects = d.projects; }
         if (Array.isArray(d.parentProjects)) { setParentProjects(d.parentProjects); initial.parentProjects = d.parentProjects; }
         if (Array.isArray(d.projectPhases)) { setProjectPhases(d.projectPhases); initial.projectPhases = d.projectPhases; }
-        if (Array.isArray(d.stages) && d.stages.length > 0) { setStages(d.stages); initial.stages = d.stages; }
+        if (Array.isArray(d.stages) && d.stages.length > 0) { const normSt = normalizeStages(d.stages); setStages(normSt); initial.stages = normSt; }
+        if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { setAvailableSubtags(d.availableSubtags); initial.availableSubtags = d.availableSubtags; }
         if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
         if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
@@ -383,11 +421,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (cancelled || error) return;
       if (data && (Array.isArray(data.tasks) || Array.isArray(data.projects) || Array.isArray(data.companies))) {
         skipNextCloudSave.current = true;
-        if (Array.isArray(data.tasks)) setTasks(data.tasks as Task[]);
+        if (Array.isArray(data.tasks)) setTasks(migrateHoldTasks(data.tasks as Task[]));
         if (Array.isArray(data.projects)) setProjects(data.projects as Project[]);
         if (Array.isArray(data.parentProjects)) setParentProjects(data.parentProjects as ParentProject[]);
         if (Array.isArray(data.projectPhases)) setProjectPhases(data.projectPhases as ProjectPhase[]);
-        if (Array.isArray(data.stages) && data.stages.length > 0) setStages(data.stages as Stage[]);
+        if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
+        if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(data.availableSubtags as string[]);
         if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
         if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
         if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
@@ -404,7 +443,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, timeLogs, companies, revTrash, people, customDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, companies, revTrash, people, customDocTypes };
     localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
@@ -413,7 +452,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }
     const timer = setTimeout(() => { void saveCloudState(payload); }, 400);
     return () => clearTimeout(timer);
-  }, [allTasks, projects, parentProjects, projectPhases, stages, timeLogs, companies, revTrash, people, customDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, companies, revTrash, people, customDocTypes, loaded]);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -619,6 +658,26 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const fallback = stages.find((s) => s.id !== id)?.name ?? "Elaboração";
       setStages((ss) => ss.filter((s) => s.id !== id));
       setTasks((ts) => ts.map((t) => (t.status === target.name ? { ...t, status: fallback } : t)));
+    },
+    availableSubtags,
+    addSubtag: (name) => {
+      const clean = name.trim();
+      if (!clean) return "";
+      const existing = availableSubtags.find((s) => s.toLowerCase() === clean.toLowerCase());
+      if (existing) return existing;
+      setAvailableSubtags((prev) => (prev.some((s) => s.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]));
+      return clean;
+    },
+    toggleTaskSubtag: (taskId, tag) => {
+      setTasks((ts) =>
+        ts.map((t) => {
+          if (t.id !== taskId) return t;
+          const prev = t.subtags ?? [];
+          const has = prev.some((s) => s.toLowerCase() === tag.toLowerCase());
+          const next = has ? prev.filter((s) => s.toLowerCase() !== tag.toLowerCase()) : [...prev, tag];
+          return { ...t, subtags: next };
+        }),
+      );
     },
     addTimeLog: (log) => {
       const created: TimeLog = { ...log, id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}` };
