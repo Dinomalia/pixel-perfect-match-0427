@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bell, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ListTodo, PauseCircle, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Flame, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,7 +77,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
-  const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "quality" | "rework" | "soon" | "hold" | "completedWeek">("all");
+  const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "quality" | "rework" | "critical" | "soon">("all");
   const [sortMode, setSortMode] = useState<"manual" | "date" | "priority" | "status">("manual");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
@@ -93,7 +93,6 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
 
   const hasRework = (t: Task) =>
     Boolean(t.qualityRework || t.status === "Retrabalho" || t.subtags?.some((s) => s.toLowerCase() === "retrabalho"));
-  const hasHold = (t: Task) => Boolean(t.subtags?.some((s) => s.toUpperCase() === "HOLD"));
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
@@ -101,21 +100,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const open = openMine;
   const qualityList = open.filter((t) => t.status === "Qualidade");
   const reworkList = open.filter(hasRework);
+  const criticalList = open.filter((t) => t.priority === "Crítica");
   const soon = open.filter((t) => daysUntil(t.dueDate) <= 3);
-  const holdList = open.filter(hasHold);
-  const weekStartMs = startOfWeek(new Date(), { weekStartsOn: 1 }).getTime();
-  const completedWeekList = mine.filter((t) => Boolean(t.completedAt) && new Date(t.completedAt!).getTime() >= weekStartMs);
   const late = open.filter((t) => daysUntil(t.dueDate) < 0).length;
 
   const visibleDocs = useMemo(() => {
     if (kpiFilter === "mine") return openMine;
     if (kpiFilter === "quality") return qualityList;
     if (kpiFilter === "rework") return reworkList;
+    if (kpiFilter === "critical") return criticalList;
     if (kpiFilter === "soon") return soon;
-    if (kpiFilter === "hold") return holdList;
-    if (kpiFilter === "completedWeek") return completedWeekList;
     return open;
-  }, [kpiFilter, open, openMine, qualityList, reworkList, soon, holdList, completedWeekList]);
+  }, [kpiFilter, open, openMine, qualityList, reworkList, criticalList, soon]);
 
   const queue = useMemo(() => {
     const stageOrder = new Map(stages.map((s, idx) => [s.name, s.orderIndex ?? idx]));
@@ -150,7 +146,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     reorderPersonalTasks(ids);
   };
 
-  const toggleKpi = (target: "mine" | "quality" | "rework" | "soon" | "hold" | "completedWeek") => {
+  const toggleKpi = (target: "mine" | "quality" | "rework" | "critical" | "soon") => {
     setKpiFilter((cur) => (cur === target ? "all" : target));
     carouselRef.current?.scrollTo({ left: 0, behavior: "smooth" });
   };
@@ -404,7 +400,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         )}
       </section>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
           label="Atribuídas a mim"
           value={openMine.length}
@@ -431,29 +427,13 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           onClick={() => toggleKpi("rework")}
         />
         <Kpi
-          label="Atrasadas / ≤ 3d"
-          value={soon.length}
-          sub={late > 0 ? `${late} atrasado(s)` : "Em dia · filtrar"}
-          icon={CalendarClock}
-          alert={late > 0}
-          active={kpiFilter === "soon"}
-          onClick={() => toggleKpi("soon")}
-        />
-        <Kpi
-          label="Em Hold"
-          value={holdList.length}
-          sub={holdList.length > 0 ? "Aguardando retorno" : "Nenhum"}
-          icon={PauseCircle}
-          active={kpiFilter === "hold"}
-          onClick={() => toggleKpi("hold")}
-        />
-        <Kpi
-          label="Concluídas (Sem.)"
-          value={completedWeekList.length}
-          sub="Entregas na semana"
-          icon={CheckCircle2}
-          active={kpiFilter === "completedWeek"}
-          onClick={() => toggleKpi("completedWeek")}
+          label="Críticas"
+          value={criticalList.length}
+          sub={criticalList.length > 0 ? "Prioridade crítica · filtrar" : "Nenhuma crítica"}
+          icon={Flame}
+          alert
+          active={kpiFilter === "critical"}
+          onClick={() => toggleKpi("critical")}
         />
       </div>
 
@@ -470,7 +450,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 onClick={() => setKpiFilter("all")}
                 className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/20"
               >
-                Filtro: {kpiFilter === "mine" ? "Atribuídas a mim" : kpiFilter === "quality" ? "Em Qualidade" : kpiFilter === "rework" ? "Em Retrabalho" : kpiFilter === "soon" ? "Atrasadas / ≤ 3d" : kpiFilter === "hold" ? "Em Hold" : "Concluídas na Semana"}
+                Filtro: {kpiFilter === "mine" ? "Atribuídas a mim" : kpiFilter === "quality" ? "Em Qualidade" : kpiFilter === "rework" ? "Em Retrabalho" : kpiFilter === "critical" ? "Críticas" : "Atrasadas / ≤ 3d"}
                 <X className="h-3 w-3" />
               </button>
             )}
