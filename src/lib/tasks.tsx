@@ -150,6 +150,7 @@ export type Task = {
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
+  personalOrder?: number | undefined;
   reopened?: boolean | undefined;
   isLatestCompleted?: boolean | undefined;
 };
@@ -192,7 +193,7 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
     ...t,
     revision: s.rev,
     status: s.status,
-    assignees: t.assignees.length > 0 ? [...t.assignees] : [...s.assignees],
+    assignees: [...s.assignees],
     gedeUrl: s.gedeUrl,
     dueDate: s.dueDate,
     notes: s.note,
@@ -375,6 +376,7 @@ type Ctx = {
   undo: () => void;
   moveTask: (id: string, status: Status) => void;
   toggleCompleteTask: (id: string) => void;
+  reorderPersonalTasks: (orderedIds: string[]) => void;
   newRevision: (id: string, input: NewRevisionInput) => void;
   swapRevision: (id: string, rev: string) => void;
   toggleQualityRework: (id: string) => void;
@@ -759,7 +761,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         ];
         setAssignmentNotifications((ns) => [...newNotifs, ...ns].slice(0, 150));
       }
-      setTasks((ts) => (ts.some((x) => x.id === task.id) ? ts.map((x) => (x.id === task.id ? updateRevision(x, task) : x)) : [...ts, task]));
+      const normalizedTask: Task = task.status.trim().toLowerCase() === "aprovado" && !task.completedAt
+        ? { ...task, completedAt: new Date().toISOString() }
+        : task;
+      setTasks((ts) => (ts.some((x) => x.id === normalizedTask.id) ? ts.map((x) => (x.id === normalizedTask.id ? updateRevision(x, normalizedTask) : x)) : [...ts, normalizedTask]));
     },
     upsertManyTasks: (incoming) => setTasks((ts) => {
       const next = [...ts];
@@ -812,7 +817,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, deletedAt: d } : t)));
       setUndoStack((u) => [...u, { kind: "card", id, title: x.title, rev: revOf(x), status: x.status, deletedAt: d }]);
     },
-    moveTask: (id, status) => setTasks((ts) => ts.map((x) => x.id === id ? updateRevision(x, { ...selectRevision(x, activeRevisions[id]), status }) : x)),
+    moveTask: (id, status) => setTasks((ts) => ts.map((x) => {
+      if (x.id !== id) return x;
+      const selected = selectRevision(x, activeRevisions[id]);
+      const isAprovado = status.trim().toLowerCase() === "aprovado";
+      return updateRevision(x, {
+        ...selected,
+        status,
+        completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
+      });
+    })),
+    reorderPersonalTasks: (orderedIds) => {
+      const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+      setTasks((ts) => ts.map((t) => (orderMap.has(t.id) ? { ...t, personalOrder: orderMap.get(t.id) } : t)));
+    },
     toggleCompleteTask: (id) => setTasks((ts) => ts.map((x) => {
       if (x.id !== id) return x;
       const selected = selectRevision(x, activeRevisions[id]);
@@ -867,13 +885,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return updateRevision(x, { ...selected, ...fn(selected) });
     })),
     addProject: (p) => {
-      setProjects((ps) => (ps.some((x) => x.code === p.code) ? ps : [...ps, p]));
-      setParentProjects((pps) => (pps.some((x) => x.code === p.code) ? pps : [...pps, { id: `pp${Date.now()}`, code: p.code, name: p.name, companyId: p.companyId }]));
+      const cleanCode = p.code.trim().toUpperCase();
+      const cleanName = p.name.trim().replace(new RegExp(`^${cleanCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[·—-]\\s*`, "i"), "").trim() || cleanCode;
+      setProjects((ps) => (ps.some((x) => x.code.toUpperCase() === cleanCode) ? ps : [...ps, { ...p, code: cleanCode, name: cleanName }]));
+      setParentProjects((pps) => (pps.some((x) => x.code.toUpperCase() === cleanCode) ? pps : [...pps, { id: `pp${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, code: cleanCode, name: cleanName, companyId: p.companyId }]));
     },
     updateProject: (oldCode, newCode, newName) => {
       const oldC = oldCode.trim().toUpperCase();
       const nextC = newCode.trim().toUpperCase();
-      const nextN = newName.trim();
+      const nextN = newName.trim().replace(new RegExp(`^${nextC.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[·—-]\\s*`, "i"), "").trim() || nextC;
       if (!oldC || !nextC || !nextN) return;
       setProjects((ps) => ps.map((p) => (p.code.toUpperCase() === oldC ? { ...p, code: nextC, name: nextN } : p)));
       setParentProjects((pps) => pps.map((p) => (p.code.toUpperCase() === oldC ? { ...p, code: nextC, name: nextN } : p)));

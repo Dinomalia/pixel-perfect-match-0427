@@ -34,6 +34,9 @@ create table if not exists public.documents (
   status text not null default 'Elaboração',
   priority text not null default 'Média',
   due_date text,
+  start_date text,
+  is_completed boolean not null default false,
+  personal_order integer,
   sandech_code text,
   client_code text,
   planner_task_id text,
@@ -56,6 +59,9 @@ alter table public.documents add column if not exists planner_task_id text;
 alter table public.documents add column if not exists phase_id text;
 alter table public.documents add column if not exists ged_link text;
 alter table public.documents add column if not exists folder_path text;
+alter table public.documents add column if not exists start_date text;
+alter table public.documents add column if not exists is_completed boolean not null default false;
+alter table public.documents add column if not exists personal_order integer;
 
 create unique index if not exists idx_documents_planner_task_id
   on public.documents (planner_task_id)

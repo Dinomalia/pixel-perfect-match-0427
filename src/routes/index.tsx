@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, FolderKanban, Home, Trash2, ShieldAlert, ChevronRight, Layers, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
+import { ProjectsView } from "@/components/planner/ProjectsView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
 import { copyPath } from "@/components/planner/Shared";
@@ -59,7 +60,7 @@ export const Route = createFileRoute("/")({
   component: IndexPage,
 });
 
-type View = "home" | "kanban" | "dashboard" | "timeline" | "trash";
+type View = "home" | "kanban" | "projects" | "dashboard" | "timeline" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
@@ -159,6 +160,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <TabsList className="w-full flex-wrap bg-navy-foreground/10 sm:w-auto">
               <TabsTrigger value="home" className="nav-tab"><Home className="mr-1.5 h-4 w-4" />Meu Painel</TabsTrigger>
               <TabsTrigger value="kanban" className="nav-tab"><KanbanSquare className="mr-1.5 h-4 w-4" />Kanban</TabsTrigger>
+              <TabsTrigger value="projects" className="nav-tab"><FolderKanban className="mr-1.5 h-4 w-4" />Projetos</TabsTrigger>
               <TabsTrigger value="dashboard" className="nav-tab"><BarChart3 className="mr-1.5 h-4 w-4" />Dashboard</TabsTrigger>
               <TabsTrigger value="timeline" className="nav-tab"><CalendarDays className="mr-1.5 h-4 w-4" />Cronograma</TabsTrigger>
               <TabsTrigger value="trash" className="nav-tab"><Trash2 className="mr-1.5 h-4 w-4" />Lixeira{trash.length > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{trash.length}</span>}</TabsTrigger>
@@ -484,6 +486,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <KanbanView groupBy={groupBy} me={me} hideRevisionLayers={hideRevisions} showCompleted={showCompleted} onEdit={openEdit} onNew={openNew} />
           </div>
         )}
+        {view === "projects" && <ProjectsView onEdit={openEdit} />}
         {view === "dashboard" && <DashboardView />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
         {view === "trash" && <TrashView />}

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Building2, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase } from "lucide-react";
+import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { docLabel, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { Textarea } from "@/components/ui/textarea";
+import { docLabel, fmtDate, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
 import { copyPath, DocTypeBadge, FolderCopy, GedeLink, StatusBadge } from "./Shared";
@@ -37,8 +38,10 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
 }
 
 export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
-  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, toggleCompleteTask, upsertTask, activeTimer, startTimer, stopTimer } = useTasks();
   const [newTag, setNewTag] = useState("");
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [draftNotes, setDraftNotes] = useState("");
   if (!initial) return null;
   const task = tasks.find((x) => x.id === initial.id) ?? initial;
   const project = projects.find((p) => p.code === task.projectCode);
@@ -101,6 +104,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
             <Row icon={Hash} label="Código SANDECH"><CopyableCode value={task.sandechCode} label="Código SANDECH" /></Row>
             <Row icon={Hash} label="Código Cliente"><CopyableCode value={task.clientCode} label="Código Cliente" /></Row>
             <Row icon={Users} label="Responsáveis">{people.length ? <span className="flex flex-wrap gap-2">{people.map((p) => <span key={p.id} className="inline-flex items-center gap-1.5"><span className="grid h-6 w-6 place-items-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">{initials(p.name)}</span>{p.name}</span>)}</span> : "—"}</Row>
+            <Row icon={CalendarDays} label="Prazo">{task.startDate ? `${fmtDate(task.startDate)} → ${fmtDate(task.dueDate)}` : fmtDate(task.dueDate)}</Row>
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
@@ -165,8 +169,53 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
             </div>
           </section>
           <section className="space-y-2">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><NotebookPen className="h-3.5 w-3.5" />Descrição / Observações</h3>
-            <div className="whitespace-pre-wrap rounded-lg border border-border bg-muted/50 p-3 text-sm">{task.notes?.trim() ? task.notes : <span className="text-muted-foreground">Sem descrição.</span>}</div>
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><NotebookPen className="h-3.5 w-3.5" />Descrição / Observações</h3>
+              {!editingNotes && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 gap-1 px-2 text-xs"
+                  onClick={() => { setDraftNotes(task.notes ?? ""); setEditingNotes(true); }}
+                >
+                  <Pencil className="h-3 w-3" />Editar
+                </Button>
+              )}
+            </div>
+            {editingNotes ? (
+              <div className="space-y-2">
+                <Textarea
+                  rows={4}
+                  value={draftNotes}
+                  onChange={(e) => setDraftNotes(e.target.value)}
+                  maxLength={2000}
+                  autoFocus
+                />
+                <div className="flex justify-end gap-1.5">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditingNotes(false)}><X className="mr-1 h-3.5 w-3.5" />Cancelar</Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      upsertTask({ ...task, notes: draftNotes });
+                      setEditingNotes(false);
+                      toast.success("Descrição atualizada!");
+                    }}
+                  >
+                    <Check className="mr-1 h-3.5 w-3.5" />Salvar descrição
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div
+                onClick={() => { setDraftNotes(task.notes ?? ""); setEditingNotes(true); }}
+                title="Clique para editar a descrição"
+                className="cursor-text whitespace-pre-wrap rounded-lg border border-border bg-muted/50 p-3 text-sm transition hover:border-primary/40"
+              >
+                {task.notes?.trim() ? task.notes : <span className="text-muted-foreground">Sem descrição. Clique para adicionar...</span>}
+              </div>
+            )}
           </section>
           <div className="border-t border-border pt-4"><ChecklistEditor task={task} /></div>
         </div>

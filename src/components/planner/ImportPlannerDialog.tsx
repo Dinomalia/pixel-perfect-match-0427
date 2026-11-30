@@ -127,6 +127,23 @@ function parseLabels(raw: string): { docType?: string | undefined; stageName?: s
   return { docType, stageName, subtags };
 }
 
+function cleanNotesText(raw: string): string | undefined {
+  if (!raw.trim()) return undefined;
+  const cleanedLines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => {
+      if (!l) return false;
+      if (/^(cliente|c[óo]digo\s+do\s+projeto|c[óo]digo\s+sandech|c[óo]digo\s+cliente|link\s+do\s+ged|link\s+da\s+pasta|caminho|informa[çc][õo]es\s+adicionais)\s*:/i.test(l)) return false;
+      if (/^sandech\s*»\s*biblioteca\s+de\s+documentos/i.test(l)) return false;
+      if (/^https?:\/\/\S+$/i.test(l)) return false;
+      if (/^([A-Za-z]:\\|\\\\)/.test(l)) return false;
+      return true;
+    });
+  const res = cleanedLines.join("\n").trim();
+  return res || undefined;
+}
+
 function extractNotesFields(notes: string) {
   const sandechMatch =
     notes.match(/C[óo]digo\s+Sandech\s*:\s*([^\n\r]+)/i) ??
@@ -428,7 +445,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         assigneeNames,
         startDate: parseExcelDate(rawGet(rawRow, "Data de início", "Start Date")) || undefined,
         dueDate: parseExcelDate(rawGet(rawRow, "Data de conclusão", "Due Date")) || new Date().toISOString().slice(0, 10),
-        notes: notesRaw || undefined,
+        notes: cleanNotesText(notesRaw),
         checklist,
         subtags,
         completedAt,

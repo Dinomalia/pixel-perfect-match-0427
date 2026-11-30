@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, Circle, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CheckCircle2, Circle, Pencil, Trash2, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useTasks, type Task } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ function ItemToggle({ done, onClick, label }: { done: boolean; onClick: () => vo
 export function ChecklistEditor({ task }: { task: Task }) {
   const { updateChecklist } = useTasks();
   const [text, setText] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
   const items = task.checklist ?? [];
   const done = items.filter((i) => i.done).length;
   const add = () => {
@@ -25,6 +27,24 @@ export function ChecklistEditor({ task }: { task: Task }) {
     if (!v) return;
     updateChecklist(task.id, (t) => ({ checklist: [...(t.checklist ?? []), { id: uid(), text: v, done: false }] }));
     setText("");
+  };
+  const saveEdit = (id: string) => {
+    const v = editText.trim();
+    if (!v) return;
+    updateChecklist(task.id, (t) => ({
+      checklist: (t.checklist ?? []).map((c) => (c.id === id ? { ...c, text: v } : c)),
+    }));
+    setEditingId(null);
+  };
+  const move = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= items.length) return;
+    updateChecklist(task.id, (t) => {
+      const list = [...(t.checklist ?? [])];
+      const [moved] = list.splice(idx, 1);
+      if (moved) list.splice(nextIdx, 0, moved);
+      return { checklist: list };
+    });
   };
   return (
     <div className="space-y-2">
@@ -36,12 +56,34 @@ export function ChecklistEditor({ task }: { task: Task }) {
         </label>
       </div>
       <ul className="space-y-1">
-        {items.map((i) => (
-          <li key={i.id} className="group flex items-center gap-2 text-sm">
+        {items.map((i, idx) => (
+          <li key={i.id} className="group flex items-center gap-1.5 text-sm">
             <ItemToggle done={i.done} label={`Concluir ${i.text}`} onClick={() => updateChecklist(task.id, (t) => ({ checklist: (t.checklist ?? []).map((c) => c.id === i.id ? { ...c, done: !c.done } : c) }))} />
-            <span className={cn("flex-1", i.done && "text-muted-foreground line-through")}>{i.text}</span>
-            <button type="button" aria-label={`Remover ${i.text}`} title="Excluir item" className="rounded p-1 text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => updateChecklist(task.id, (t) => ({ checklist: (t.checklist ?? []).filter((c) => c.id !== i.id) }))}><Trash2 className="h-3.5 w-3.5" /></button>
+            {editingId === i.id ? (
+              <>
+                <input
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); saveEdit(i.id); }
+                    if (e.key === "Escape") setEditingId(null);
+                  }}
+                  autoFocus
+                  className="flex-1 rounded border border-border bg-background px-2 py-0.5 text-sm outline-none focus:border-primary"
+                />
+                <button type="button" aria-label="Salvar item" className="rounded p-1 text-emerald-600 hover:bg-emerald-500/10" onClick={() => saveEdit(i.id)}><Check className="h-3.5 w-3.5" /></button>
+                <button type="button" aria-label="Cancelar edição" className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => setEditingId(null)}><X className="h-3.5 w-3.5" /></button>
+              </>
+            ) : (
+              <>
+                <span className={cn("flex-1", i.done && "text-muted-foreground line-through")}>{i.text}</span>
+                <button type="button" aria-label={`Mover ${i.text} para cima`} title="Subir" disabled={idx === 0} className="rounded p-1 text-muted-foreground/60 hover:bg-accent hover:text-foreground disabled:opacity-25" onClick={() => move(idx, -1)}><ArrowUp className="h-3 w-3" /></button>
+                <button type="button" aria-label={`Mover ${i.text} para baixo`} title="Descer" disabled={idx === items.length - 1} className="rounded p-1 text-muted-foreground/60 hover:bg-accent hover:text-foreground disabled:opacity-25" onClick={() => move(idx, 1)}><ArrowDown className="h-3 w-3" /></button>
+                <button type="button" aria-label={`Editar ${i.text}`} title="Editar item" className="rounded p-1 text-muted-foreground/60 hover:bg-accent hover:text-foreground" onClick={() => { setEditingId(i.id); setEditText(i.text); }}><Pencil className="h-3.5 w-3.5" /></button>
+                <button type="button" aria-label={`Remover ${i.text}`} title="Excluir item" className="rounded p-1 text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => updateChecklist(task.id, (t) => ({ checklist: (t.checklist ?? []).filter((c) => c.id !== i.id) }))}><Trash2 className="h-3.5 w-3.5" /></button>
+              </>
+            )}
           </li>
         ))}
         <li className="flex items-center gap-2 text-sm">

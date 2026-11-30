@@ -39,9 +39,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addParentProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
-    dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
+    startDate: "", dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
   });
   const [form, setForm] = useState<Task>(blank);
+  const [initialSnapshot, setInitialSnapshot] = useState("");
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [companyId, setCompanyId] = useState("");
   const [newCompany, setNewCompany] = useState("");
   const [newCode, setNewCode] = useState("");
@@ -70,9 +72,28 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
       f.projectCode = proj;
       if (filters.phase !== "all") f.phaseId = filters.phase;
     }
-    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag("");
+    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag(""); setConfirmDiscardOpen(false);
+    setInitialSnapshot(JSON.stringify({ f, cid }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task, defaultStatus]);
+
+  const isDirty = Boolean(
+    initialSnapshot &&
+    (JSON.stringify({ f: form, cid: companyId }) !== initialSnapshot ||
+      newCompany.trim() !== "" ||
+      newCode.trim() !== "" ||
+      newPhaseName.trim() !== "" ||
+      customType.trim() !== "" ||
+      customTypeName.trim() !== ""),
+  );
+
+  const attemptClose = () => {
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onOpenChange(false);
+  };
 
   const set = <K extends keyof Task>(k: K, v: Task[K]) => setForm((f) => ({ ...f, [k]: v }));
   const companyProjects = projects.filter((p) => p.companyId === companyId);
@@ -130,7 +151,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   const showNewProject = form.projectCode === NEW || companyId === NEW;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) attemptClose(); else onOpenChange(true); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{form.id ? "Editar documento" : "Novo documento"}</DialogTitle></DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -461,10 +482,18 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
               <div className="sm:col-span-2 space-y-1.5"><Label>Nome do novo tipo</Label><Input placeholder="ex.: Análise de Falhas" value={customTypeName} onChange={(e) => setCustomTypeName(e.target.value)} maxLength={60} /></div>
             </>
           ) : (
-            <div className="space-y-1.5"><Label>Prazo</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5"><Label>Data de Início</Label><Input type="date" value={form.startDate ?? ""} onChange={(e) => set("startDate", e.target.value)} /></div>
+              <div className="space-y-1.5"><Label>Prazo (Data Final)</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>
+            </div>
           )}
           <div className="sm:col-span-2 space-y-1.5"><Label>Título do documento</Label><Input value={form.title} onChange={(e) => set("title", e.target.value)} maxLength={150} /></div>
-          {form.docType === NEW && <div className="space-y-1.5"><Label>Prazo</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>}
+          {form.docType === NEW && (
+            <div className="sm:col-span-2 grid grid-cols-2 gap-2">
+              <div className="space-y-1.5"><Label>Data de Início</Label><Input type="date" value={form.startDate ?? ""} onChange={(e) => set("startDate", e.target.value)} /></div>
+              <div className="space-y-1.5"><Label>Prazo (Data Final)</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>
+            </div>
+          )}
           <div className="space-y-1.5"><Label>Código SANDECH</Label><Input placeholder="ex.: SND-1420-MD-001" value={form.sandechCode ?? ""} onChange={(e) => set("sandechCode", e.target.value)} maxLength={60} /></div>
           <div className="space-y-1.5"><Label>Código Cliente</Label><Input placeholder="ex.: CLI-MD-101" value={form.clientCode ?? ""} onChange={(e) => set("clientCode", e.target.value)} maxLength={60} /></div>
           <div className="space-y-1.5">
@@ -582,9 +611,24 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
         </div>
         <DialogFooter className="gap-2">
           {form.id && <Button variant="outline" className="mr-auto text-destructive" onClick={() => { deleteTask(form.id); onOpenChange(false); toastDeleted("Documento movido para a Lixeira", undo); }}>Excluir</Button>}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button variant="outline" onClick={attemptClose}>Cancelar</Button>
           <Button onClick={save}>Salvar</Button>
         </DialogFooter>
+        {confirmDiscardOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold">Alterações não salvas</h3>
+                <p className="text-sm text-muted-foreground">Você fez alterações neste documento. Deseja salvar antes de sair?</p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setConfirmDiscardOpen(false)}>Continuar editando</Button>
+                <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => { setConfirmDiscardOpen(false); onOpenChange(false); }}>Descartar</Button>
+                <Button type="button" size="sm" onClick={() => { setConfirmDiscardOpen(false); save(); }}>Salvar alterações</Button>
+              </div>
+            </div>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

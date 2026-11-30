@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, Bell, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Inbox, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bell, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ListTodo, PauseCircle, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,7 +67,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const [detail, setDetail] = useState<Task | null>(null);
 
   // Time tracking form state
@@ -77,7 +77,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
-  const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "critical" | "soon" | "action">("all");
+  const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "quality" | "rework" | "soon" | "hold" | "completedWeek">("all");
+  const [sortMode, setSortMode] = useState<"manual" | "date" | "priority" | "status">("manual");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
   const [editHours, setEditHours] = useState("");
@@ -92,35 +93,64 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
 
   const hasRework = (t: Task) =>
     Boolean(t.qualityRework || t.status === "Retrabalho" || t.subtags?.some((s) => s.toLowerCase() === "retrabalho"));
+  const hasHold = (t: Task) => Boolean(t.subtags?.some((s) => s.toUpperCase() === "HOLD"));
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
   const openMine = mine.filter((t) => !t.completedAt && t.status !== "Aprovado");
   const open = openMine;
-  const critical = open.filter((t) => t.priority === "Crítica" || hasRework(t));
-  const soon = open.filter((t) => { const d = daysUntil(t.dueDate); return d <= 7; });
-  const action = openMine.filter((t) => t.status === "Elaboração" || t.status === "Verificação" || hasRework(t));
+  const qualityList = open.filter((t) => t.status === "Qualidade");
+  const reworkList = open.filter(hasRework);
+  const soon = open.filter((t) => daysUntil(t.dueDate) <= 3);
+  const holdList = open.filter(hasHold);
+  const weekStartMs = startOfWeek(new Date(), { weekStartsOn: 1 }).getTime();
+  const completedWeekList = mine.filter((t) => Boolean(t.completedAt) && new Date(t.completedAt!).getTime() >= weekStartMs);
   const late = open.filter((t) => daysUntil(t.dueDate) < 0).length;
 
   const visibleDocs = useMemo(() => {
     if (kpiFilter === "mine") return openMine;
-    if (kpiFilter === "critical") return critical;
+    if (kpiFilter === "quality") return qualityList;
+    if (kpiFilter === "rework") return reworkList;
     if (kpiFilter === "soon") return soon;
-    if (kpiFilter === "action") return action;
+    if (kpiFilter === "hold") return holdList;
+    if (kpiFilter === "completedWeek") return completedWeekList;
     return open;
-  }, [kpiFilter, open, openMine, critical, soon, action]);
+  }, [kpiFilter, open, openMine, qualityList, reworkList, soon, holdList, completedWeekList]);
 
   const queue = useMemo(() => {
+    const stageOrder = new Map(stages.map((s, idx) => [s.name, s.orderIndex ?? idx]));
     return [...visibleDocs].sort((a, b) => {
+      if (sortMode === "manual") {
+        const oa = a.personalOrder ?? Number.MAX_SAFE_INTEGER;
+        const ob = b.personalOrder ?? Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      } else if (sortMode === "priority") {
+        const byPrio = PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
+        if (byPrio !== 0) return byPrio;
+      } else if (sortMode === "status") {
+        const sa = stageOrder.get(a.status) ?? 999;
+        const sb = stageOrder.get(b.status) ?? 999;
+        if (sa !== sb) return sa - sb;
+      }
       const da = a.dueDate || "9999-12-31";
       const db = b.dueDate || "9999-12-31";
       const byDate = da.localeCompare(db);
       if (byDate !== 0) return byDate;
       return PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
     });
-  }, [visibleDocs]);
+  }, [visibleDocs, sortMode, stages]);
 
-  const toggleKpi = (target: "mine" | "critical" | "soon" | "action") => {
+  const moveCardOrder = (taskId: string, dir: -1 | 1) => {
+    const ids = queue.map((t) => t.id);
+    const idx = ids.indexOf(taskId);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= ids.length) return;
+    [ids[idx], ids[target]] = [ids[target]!, ids[idx]!];
+    setSortMode("manual");
+    reorderPersonalTasks(ids);
+  };
+
+  const toggleKpi = (target: "mine" | "quality" | "rework" | "soon" | "hold" | "completedWeek") => {
     setKpiFilter((cur) => (cur === target ? "all" : target));
     carouselRef.current?.scrollTo({ left: 0, behavior: "smooth" });
   };
@@ -236,6 +266,14 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     () => tasks.filter((t) => !t.completedAt && t.status === "Qualidade" && t.assignees.includes(me)),
     [tasks, me],
   );
+  const myReworkDocs = useMemo(
+    () => openMine.filter(hasRework),
+    [openMine],
+  );
+  const loggedToday = useMemo(() => {
+    const todayStr = localToday();
+    return timeLogs.some((l) => l.personId === me && l.workDate === todayStr);
+  }, [timeLogs, me]);
 
   return (
     <div className="space-y-6">
@@ -247,7 +285,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
               <p className="text-xs italic text-primary/90">“{engQuote}”</p>
               <p className="mt-1 text-sm text-muted-foreground">{person?.role} · <span className="capitalize">{today}</span></p>
-              <p className="mt-0.5 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo esta semana{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
+              <p className="mt-0.5 text-sm">Você tem <b>{open.length}</b> documentos em aberto, <b>{soon.length}</b> vencendo nos próximos 3 dias{late > 0 && <>, e <b className="text-destructive">{late} atrasado(s)</b></>}.</p>
             </div>
           </div>
           <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 font-mono text-lg font-bold text-primary">
@@ -256,7 +294,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           </div>
         </div>
 
-        {(myNewAssignments.length > 0 || myOverdueDocs.length > 0 || qualityDocs.length > 0) && (
+        {(myNewAssignments.length > 0 || myOverdueDocs.length > 0 || myReworkDocs.length > 0 || qualityDocs.length > 0 || !loggedToday) && (
           <div className="flex flex-col gap-2 border-t border-border pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -272,9 +310,27 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     {myOverdueDocs.length} atrasado(s)
                   </button>
                 )}
+                {myReworkDocs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleKpi("rework")}
+                    className="rounded-full bg-status-rework/15 px-2.5 py-0.5 font-semibold text-status-rework hover:bg-status-rework/25"
+                  >
+                    {myReworkDocs.length} em Retrabalho
+                  </button>
+                )}
                 {qualityDocs.length > 0 && (
-                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
-                    {qualityDocs.length} em Qualidade (checar aprovação)
+                  <button
+                    type="button"
+                    onClick={() => toggleKpi("quality")}
+                    className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary hover:bg-primary/20"
+                  >
+                    {qualityDocs.length} em Qualidade
+                  </button>
+                )}
+                {!loggedToday && (
+                  <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                    Nenhuma hora apontada hoje
                   </span>
                 )}
                 {myNewAssignments.length > 0 && (
@@ -288,6 +344,24 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 )}
               </div>
             </div>
+            {myReworkDocs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {myReworkDocs.slice(0, 4).map((t) => (
+                  <button
+                    key={`rw-${t.id}`}
+                    type="button"
+                    onClick={() => setDetail(t)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-status-rework/40 bg-status-rework/10 px-2.5 py-1 text-left text-xs hover:bg-status-rework/20"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-status-rework" />
+                    <span>
+                      <b>Retrabalho:</b> {t.title}
+                      {t.qualityReworkNote ? <span className="text-muted-foreground"> — {t.qualityReworkNote}</span> : null}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {myNewAssignments.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {myNewAssignments.slice(0, 6).map((n) => {
@@ -330,7 +404,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         )}
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Kpi
           label="Atribuídas a mim"
           value={openMine.length}
@@ -340,30 +414,46 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           onClick={() => toggleKpi("mine")}
         />
         <Kpi
-          label="Críticas / Retrabalho"
-          value={critical.length}
-          sub={critical.length > 0 ? "Prioridade alta · filtrar" : "Nenhuma crítica"}
-          icon={AlertTriangle}
-          alert
-          active={kpiFilter === "critical"}
-          onClick={() => toggleKpi("critical")}
+          label="Em Qualidade"
+          value={qualityList.length}
+          sub={qualityList.length > 0 ? "Checar aprovação" : "Nenhum"}
+          icon={Clock}
+          active={kpiFilter === "quality"}
+          onClick={() => toggleKpi("quality")}
         />
         <Kpi
-          label="Prazo ≤ 7 dias / Atraso"
+          label="Em Retrabalho"
+          value={reworkList.length}
+          sub={reworkList.length > 0 ? "Requer correção" : "Nenhum"}
+          icon={AlertTriangle}
+          alert
+          active={kpiFilter === "rework"}
+          onClick={() => toggleKpi("rework")}
+        />
+        <Kpi
+          label="Atrasadas / ≤ 3d"
           value={soon.length}
-          sub={late > 0 ? `${late} atrasado(s) · filtrar` : "Em dia · filtrar"}
+          sub={late > 0 ? `${late} atrasado(s)` : "Em dia · filtrar"}
           icon={CalendarClock}
           alert={late > 0}
           active={kpiFilter === "soon"}
           onClick={() => toggleKpi("soon")}
         />
         <Kpi
-          label="Aguardando minha ação"
-          value={action.length}
-          sub="Elab. / Verif. · filtrar"
-          icon={Inbox}
-          active={kpiFilter === "action"}
-          onClick={() => toggleKpi("action")}
+          label="Em Hold"
+          value={holdList.length}
+          sub={holdList.length > 0 ? "Aguardando retorno" : "Nenhum"}
+          icon={PauseCircle}
+          active={kpiFilter === "hold"}
+          onClick={() => toggleKpi("hold")}
+        />
+        <Kpi
+          label="Concluídas (Sem.)"
+          value={completedWeekList.length}
+          sub="Entregas na semana"
+          icon={CheckCircle2}
+          active={kpiFilter === "completedWeek"}
+          onClick={() => toggleKpi("completedWeek")}
         />
       </div>
 
@@ -372,7 +462,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Meus documentos em aberto ({queue.length})
+              Meus documentos ({queue.length})
             </h3>
             {kpiFilter !== "all" && (
               <button
@@ -380,12 +470,24 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 onClick={() => setKpiFilter("all")}
                 className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/20"
               >
-                Filtro: {kpiFilter === "mine" ? "Atribuídas a mim" : kpiFilter === "critical" ? "Críticas / Retrabalho" : kpiFilter === "soon" ? "Prazo ≤ 7d" : "Minha ação"}
+                Filtro: {kpiFilter === "mine" ? "Atribuídas a mim" : kpiFilter === "quality" ? "Em Qualidade" : kpiFilter === "rework" ? "Em Retrabalho" : kpiFilter === "soon" ? "Atrasadas / ≤ 3d" : kpiFilter === "hold" ? "Em Hold" : "Concluídas na Semana"}
                 <X className="h-3 w-3" />
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={sortMode} onValueChange={(v) => setSortMode(v as typeof sortMode)}>
+              <SelectTrigger className="h-7 w-[210px] text-xs" aria-label="Organizar automaticamente">
+                <SelectValue placeholder="Organizar automaticamente" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual">Ordem manual (personalizada)</SelectItem>
+                <SelectItem value="date">Organizar: Prazo mais próximo</SelectItem>
+                <SelectItem value="priority">Organizar: Maior prioridade</SelectItem>
+                <SelectItem value="status">Organizar: Etapa / Status</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-1">
             <Button
                 type="button"
                 variant="outline"
@@ -406,13 +508,14 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
+            </div>
           </div>
         </div>
         {queue.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-card">Tudo em dia!</div>
         ) : (
           <div ref={carouselRef} className="kanban-scroll flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
-            {queue.map((t) => {
+            {queue.map((t, idx) => {
               const st = getStatusStyle(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
               const phase = phaseOf(t.phaseId);
@@ -427,7 +530,29 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                       {companyOf(t.projectCode)?.name} • {t.projectCode}{phase ? ` • ${phase.name}` : ""}
                     </p>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      {queue.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            aria-label="Mover card para a esquerda"
+                            onClick={() => moveCardOrder(t.id, -1)}
+                            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === queue.length - 1}
+                            aria-label="Mover card para a direita"
+                            onClick={() => moveCardOrder(t.id, 1)}
+                            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
+                          >
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                       <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(t)}</span>
                       <DocTypeBadge type={t.docType} />
                     </div>
