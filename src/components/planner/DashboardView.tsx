@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { AlertTriangle, Calendar, CheckCircle2, FolderKanban, ListTodo } from "lucide-react";
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -66,19 +66,24 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function DashboardView() {
-  const { filtered, tasks, projects, stages, companyOf } = useTasks();
+  const { filtered, tasks, projects, parentProjects, stages, companyOf } = useTasks();
   const [period, setPeriod] = useState<PeriodFilter>("total");
+  const [parentFilter, setParentFilter] = useState<string>("all");
   const [reworkMonth, setReworkMonth] = useState<string>("all");
 
   const periodDocs = useMemo(() => {
-    const activeOnly = filtered.filter((t) => !t.completedAt);
+    const activeOnly = filtered.filter((t) => {
+      if (t.completedAt) return false;
+      if (parentFilter !== "all" && t.projectCode !== parentFilter) return false;
+      return true;
+    });
     if (period === "total") return activeOnly;
     const maxDays = period === "7d" ? 7 : period === "15d" ? 15 : 30;
     return activeOnly.filter((t) => {
       if (!t.dueDate) return false;
       return Math.abs(daysUntil(t.dueDate)) <= maxDays;
     });
-  }, [filtered, period]);
+  }, [filtered, period, parentFilter]);
 
   const totalDocs = periodDocs.length;
   const approvedDocs = periodDocs.filter((t) => t.status === "Aprovado").length;
@@ -151,9 +156,22 @@ export function DashboardView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-card">
-        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Calendar className="h-4 w-4 text-primary" />
-          <span>Período de análise</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Calendar className="h-4 w-4 text-primary" />
+            <span>Período de análise</span>
+          </div>
+          <Select value={parentFilter} onValueChange={setParentFilter}>
+            <SelectTrigger className="h-8 w-56 text-xs font-medium" aria-label="Filtrar por Projeto Mãe">
+              <SelectValue placeholder="Todos os Projetos Mãe" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os Projetos Mãe</SelectItem>
+              {parentProjects.map((pp) => (
+                <SelectItem key={pp.id} value={pp.code}>{pp.code} · {pp.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <Tabs value={period} onValueChange={(v) => setPeriod(v as PeriodFilter)}>
           <TabsList>
@@ -183,23 +201,47 @@ export function DashboardView() {
           {totalDocs === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhum documento nos filtros atuais.</p>
           ) : (
-            <div className="space-y-3">
-              {stageSummary.map((s) => (
-                <div key={s.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="flex items-center gap-2 font-medium">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                      {s.name}
+            <div className="grid items-center gap-4 sm:grid-cols-[220px_1fr]">
+              <div className="relative h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={stageSummary.filter((s) => s.count > 0)}
+                      dataKey="count"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={82}
+                      paddingAngle={2}
+                    >
+                      {stageSummary
+                        .filter((s) => s.count > 0)
+                        .map((s) => (
+                          <Cell key={s.id} fill={s.color} />
+                        ))}
+                    </Pie>
+                    <Tooltip formatter={(value: number, name: string) => [`${value} doc(s)`, name]} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-2xl font-bold leading-none text-foreground">{totalDocs}</span>
+                  <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">docs</span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {stageSummary.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="flex min-w-0 items-center gap-2 font-medium">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                      <span className="truncate">{s.name}</span>
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground">
+                    <span className="shrink-0 font-mono text-muted-foreground">
                       <strong className="text-foreground">{s.count}</strong> ({s.pct}%)
                     </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full transition-all" style={{ width: `${s.pct}%`, backgroundColor: s.color }} />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </Panel>

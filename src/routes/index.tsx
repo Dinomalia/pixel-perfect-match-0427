@@ -91,6 +91,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const [viewingChatOpen, setViewingChatOpen] = useState(false);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
   const [notifyOpen, setNotifyOpen] = useState(false);
+  const [notifyTab, setNotifyTab] = useState<"unread" | "history">("unread");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
 
@@ -259,6 +260,100 @@ function App({ onLogout }: { onLogout?: () => void }) {
               onInteractOutside={(e) => { if (viewing || open) e.preventDefault(); }}
               onFocusOutside={(e) => { if (viewing || open) e.preventDefault(); }}
             >
+              <div className="flex items-center gap-1 border-b border-border bg-muted/40 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setNotifyTab("unread")}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1 text-xs font-semibold transition",
+                    notifyTab === "unread" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Não lidas ({totalAlerts})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotifyTab("history")}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1 text-xs font-semibold transition",
+                    notifyTab === "history" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Histórico ({mentionNotifications.length + assignmentNotifications.filter((n) => n.toPersonId === me).length})
+                </button>
+              </div>
+              {notifyTab === "history" ? (
+                <div className="max-h-80 divide-y divide-border overflow-y-auto">
+                  {mentionNotifications.length === 0 && assignmentNotifications.filter((n) => n.toPersonId === me).length === 0 ? (
+                    <p className="p-4 text-center text-xs text-muted-foreground">Nenhuma notificação no histórico.</p>
+                  ) : (
+                    <>
+                      {mentionNotifications.map((n) => {
+                        const targetTask = tasks.find((t) => t.id === n.task_id);
+                        return (
+                          <button
+                            key={`hm-${n.id}`}
+                            type="button"
+                            onClick={() => {
+                              if (!n.is_read) void markMentionRead(n.id);
+                              setNotifyOpen(false);
+                              if (targetTask) {
+                                setViewingChatOpen(true);
+                                setViewing(targetTask);
+                              }
+                            }}
+                            className={cn("w-full px-3.5 py-2 text-left transition hover:bg-muted/50", n.is_read && "opacity-70")}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-semibold text-primary">
+                                @ {n.sender_name}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-muted-foreground">
+                                {n.is_read ? "Lida · " : "Nova · "}{formatRelativeTime(n.created_at)}
+                              </span>
+                            </div>
+                            <p className="truncate text-[11px] font-medium text-foreground">{targetTask?.title ?? "Tarefa"}</p>
+                            <p className="line-clamp-2 text-[11px] text-muted-foreground">&ldquo;{n.message_preview}&rdquo;</p>
+                          </button>
+                        );
+                      })}
+                      {assignmentNotifications
+                        .filter((n) => n.toPersonId === me)
+                        .slice()
+                        .reverse()
+                        .map((n) => {
+                          const targetTask = tasks.find((t) => t.id === n.taskId);
+                          return (
+                            <button
+                              key={`ha-${n.id}`}
+                              type="button"
+                              onClick={() => {
+                                if (!n.read) markAssignmentRead(n.id);
+                                setNotifyOpen(false);
+                                if (targetTask) {
+                                  setViewingChatOpen(false);
+                                  setViewing(targetTask);
+                                }
+                              }}
+                              className={cn("w-full px-3.5 py-2 text-left transition hover:bg-muted/50", n.read && "opacity-70")}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-semibold">{n.taskTitle}</span>
+                                <span className="shrink-0 text-[10px] text-muted-foreground">
+                                  {n.read ? "Lida" : "Nova"}
+                                </span>
+                              </div>
+                              <p className={cn("truncate text-[11px]", n.action === "removed" ? "text-status-rework" : "text-primary")}>
+                                {n.fromPersonName} {n.action === "removed" ? "retirou de você" : "atribuiu a você"} · {n.projectCode}
+                              </p>
+                            </button>
+                          );
+                        })}
+                    </>
+                  )}
+                </div>
+              ) : (
+              <>
               <div className="flex items-center justify-between border-b border-border bg-primary/5 px-3.5 py-2">
                 <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
                   <MessageSquare className="h-3.5 w-3.5" />Menções (@)
@@ -446,6 +541,8 @@ function App({ onLogout }: { onLogout?: () => void }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              </>
               )}
             </PopoverContent>
           </Popover>
