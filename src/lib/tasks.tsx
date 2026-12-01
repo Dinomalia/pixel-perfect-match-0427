@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { loadCloudState, saveCloudState, type CloudPlannerPayload } from "./cloudStorage";
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
+import type { MentionNotification, TaskComment } from "./taskChat";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -414,6 +415,12 @@ type Ctx = {
   plannedEmissions: PlannedEmission[];
   upsertPlannedEmissionsList: (items: PlannedEmissionInput[]) => void;
   deletePlannedEmissionsWeekCloud: (weekNumber: number) => void;
+  taskComments: TaskComment[];
+  addTaskCommentCloud: (comment: TaskComment, newNotifications: MentionNotification[]) => void;
+  deleteTaskCommentCloud: (commentId: string) => void;
+  mentionNotifications: MentionNotification[];
+  markMentionNotificationReadCloud: (notificationId: string) => void;
+  markAllMentionNotificationsReadCloud: (recipientId: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
   updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes">>) => void;
   deleteTimeLog: (id: string) => void;
@@ -449,6 +456,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD", "Retrabalho"]);
   const [subtagColors, setSubtagColors] = useState<Record<string, string>>(DEFAULT_SUBTAG_COLORS);
   const [plannedEmissions, setPlannedEmissions] = useState<PlannedEmission[]>([]);
+  const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
+  const [mentionNotifications, setMentionNotifications] = useState<MentionNotification[]>([]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
   const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
@@ -491,6 +500,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       availableSubtags: ["HOLD", "Retrabalho"],
       subtagColors: { ...DEFAULT_SUBTAG_COLORS } as Record<string, string>,
       plannedEmissions: [] as PlannedEmission[],
+      taskComments: [] as TaskComment[],
+      mentionNotifications: [] as MentionNotification[],
       timeLogs: [] as TimeLog[],
       assignmentNotifications: [] as AssignmentNotification[],
       companies: SEED_COMPANIES,
@@ -511,6 +522,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { const ensured = ensureCoreSubtags(d.availableSubtags); setAvailableSubtags(ensured); initial.availableSubtags = ensured; }
         if (d.subtagColors && typeof d.subtagColors === "object") { const merged = { ...DEFAULT_SUBTAG_COLORS, ...d.subtagColors }; setSubtagColors(merged); initial.subtagColors = merged; }
         if (Array.isArray(d.plannedEmissions)) { setPlannedEmissions(d.plannedEmissions); initial.plannedEmissions = d.plannedEmissions; }
+        if (Array.isArray(d.taskComments)) { setTaskComments(d.taskComments); initial.taskComments = d.taskComments; }
+        if (Array.isArray(d.mentionNotifications)) { setMentionNotifications(d.mentionNotifications); initial.mentionNotifications = d.mentionNotifications; }
         if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
         if (Array.isArray(d.assignmentNotifications)) { setAssignmentNotifications(d.assignmentNotifications); initial.assignmentNotifications = d.assignmentNotifications; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
@@ -532,6 +545,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
       if (data.subtagColors && typeof data.subtagColors === "object") setSubtagColors({ ...DEFAULT_SUBTAG_COLORS, ...(data.subtagColors as Record<string, string>) });
       if (Array.isArray(data.plannedEmissions)) setPlannedEmissions(data.plannedEmissions as PlannedEmission[]);
+      if (Array.isArray(data.taskComments)) setTaskComments(data.taskComments as TaskComment[]);
+      if (Array.isArray(data.mentionNotifications)) setMentionNotifications(data.mentionNotifications as MentionNotification[]);
       if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
       if (Array.isArray(data.assignmentNotifications)) setAssignmentNotifications(data.assignmentNotifications as AssignmentNotification[]);
       if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
@@ -599,7 +614,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
     localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
@@ -623,7 +638,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       pendingSave.current = false;
       clearTimeout(timer);
     };
-  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -1052,6 +1067,23 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     deletePlannedEmissionsWeekCloud: (weekNumber) => {
       setPlannedEmissions((prev) => prev.filter((e) => e.week_number !== weekNumber));
+    },
+    taskComments,
+    addTaskCommentCloud: (comment, newNotifications) => {
+      setTaskComments((prev) => (prev.some((c) => c.id === comment.id) ? prev : [...prev, comment]));
+      if (newNotifications.length > 0) {
+        setMentionNotifications((prev) => [...newNotifications, ...prev].slice(0, 200));
+      }
+    },
+    deleteTaskCommentCloud: (commentId) => {
+      setTaskComments((prev) => prev.filter((c) => c.id !== commentId));
+    },
+    mentionNotifications,
+    markMentionNotificationReadCloud: (notificationId) => {
+      setMentionNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)));
+    },
+    markAllMentionNotificationsReadCloud: (recipientId) => {
+      setMentionNotifications((prev) => prev.map((n) => (n.recipient_id === recipientId ? { ...n, is_read: true } : n)));
     },
     addTimeLog: (log) => {
       const created: TimeLog = { ...log, id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}` };

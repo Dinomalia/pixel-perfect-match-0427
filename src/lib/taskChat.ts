@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionPassword } from "@/components/planner/LoginScreen";
 import {
   createTaskComment,
   deleteTaskComment,
-  listTaskCommentCounts,
   listTaskComments,
   listUserNotifications,
   markUserNotificationRead,
 } from "@/lib/api/planner.functions";
-import type { Person } from "./tasks";
+import { useTasks, type Person } from "./tasks";
 
 export type TaskComment = {
   id: string;
@@ -33,34 +32,6 @@ export type MentionNotification = {
   created_at: string;
 };
 
-const LOCAL_COMMENTS_KEY = "projecthub-local-comments-v1";
-const LOCAL_NOTIFS_KEY = "projecthub-local-mention-notifs-v1";
-
-function readLocal<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocal<T>(key: string, value: T): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* ignore */
-  }
-}
-
-type Listener = () => void;
-const chatBus = new Set<Listener>();
-const emitChatBus = () => {
-  for (const fn of chatBus) fn();
-};
-
 export function formatRelativeTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -76,77 +47,37 @@ export function formatRelativeTime(iso: string): string {
 }
 
 export function useTaskCommentCounts() {
-  const [counts, setCounts] = useState<Record<string, number>>(() => {
-    const local = readLocal<Record<string, TaskComment[]>>(LOCAL_COMMENTS_KEY, {});
+  const { taskComments } = useTasks();
+
+  return useMemo(() => {
     const out: Record<string, number> = {};
-    for (const [tid, list] of Object.entries(local)) out[tid] = list.length;
+    for (const c of taskComments) {
+      out[c.task_id] = (out[c.task_id] ?? 0) + 1;
+    }
     return out;
-  });
-
-  const refresh = useCallback(async () => {
-    const password = getSessionPassword();
-    if (!password) return;
-    try {
-      const res = await listTaskCommentCounts({ data: { password } });
-      if (!res.error && res.counts) {
-        setCounts(res.counts);
-      }
-    } catch {
-      /* fallback to local */
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const unsub = () => { chatBus.delete(refresh); };
-    chatBus.add(refresh);
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    try {
-      channel = supabase
-        .channel("task_comments_counts")
-        .on("postgres_changes", { event: "*", schema: "public", table: "task_comments" }, () => {
-          void refresh();
-        })
-        .subscribe();
-    } catch {
-      /* ignore if supabase env missing */
-    }
-
-    return () => {
-      unsub();
-      if (channel) void supabase.removeChannel(channel);
-    };
-  }, [refresh]);
-
-  return counts;
+  }, [taskComments]);
 }
 
 export function useTaskComments(taskId: string | null) {
-  const [comments, setComments] = useState<TaskComment[]>([]);
+  const { taskComments, addTaskCommentCloud, deleteTaskCommentCloud } = useTasks();
+  const [remoteComments, setRemoteComments] = useState<TaskComment[]>([]);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    if (!taskId) { setComments([]); return; }
-    const password = getSessionPassword();
-    const localMap = readLocal<Record<string, TaskComment[]>>(LOCAL_COMMENTS_KEY, {});
-    if (!password) {
-      setComments(localMap[taskId] ?? []);
+    if (!taskId) {
+      setRemoteComments([]);
       return;
     }
+    const password = getSessionPassword();
+    if (!password) return;
     setLoading(true);
     try {
       const res = await listTaskComments({ data: { password, taskId } });
-      if (!res.error) {
-        const rows = (res.rows ?? []) as TaskComment[];
-        setComments(rows);
-        localMap[taskId] = rows;
-        writeLocal(LOCAL_COMMENTS_KEY, localMap);
-      } else {
-        setComments(localMap[taskId] ?? []);
+      if (!res.error && res.rows) {
+        setRemoteComments(res.rows as TaskComment[]);
       }
     } catch {
-      setComments(localMap[taskId] ?? []);
+      /* shared planner_state is already active */
     } finally {
       setLoading(false);
     }
@@ -166,10 +97,10 @@ export function useTaskComments(taskId: string | null) {
           (payload) => {
             if (payload.eventType === "INSERT") {
               const row = payload.new as TaskComment;
-              setComments((prev) => (prev.some((c) => c.id === row.id) ? prev : [...prev, row]));
+              setRemoteComments((prev) => (prev.some((c) => c.id === row.id) ? prev : [...prev, row]));
             } else if (payload.eventType === "DELETE") {
               const oldId = (payload.old as { id?: string })?.id;
-              if (oldId) setComments((prev) => prev.filter((c) => c.id !== oldId));
+              if (oldId) setRemoteComments((prev) => prev.filter((c) => c.id !== oldId));
             }
           },
         )
@@ -183,21 +114,51 @@ export function useTaskComments(taskId: string | null) {
     };
   }, [taskId, load]);
 
+  const comments = useMemo(() => {
+    if (!taskId) return [];
+    const cloudForTask = taskComments.filter((c) => c.task_id === taskId);
+    const merged = new Map<string, TaskComment>();
+    for (const c of cloudForTask) merged.set(c.id, c);
+    for (const c of remoteComments) merged.set(c.id, c);
+    return Array.from(merged.values()).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }, [taskId, taskComments, remoteComments]);
+
   const sendComment = useCallback(
     async (author: Person, content: string, mentionedIds: string[]) => {
       if (!taskId || !content.trim()) return null;
-      const password = getSessionPassword();
+      const cleanContent = content.trim();
       const uniqueMentions = Array.from(new Set(mentionedIds));
-      const fallbackComment: TaskComment = {
-        id: `loc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      const nowIso = new Date().toISOString();
+      const commentId = `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      const createdComment: TaskComment = {
+        id: commentId,
         task_id: taskId,
         author_id: author.id,
         author_name: author.name,
-        content: content.trim(),
+        content: cleanContent,
         mentioned_ids: uniqueMentions,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       };
 
+      const recipientIds = uniqueMentions.filter((id) => id !== author.id);
+      const preview = cleanContent.length > 120 ? `${cleanContent.slice(0, 117)}...` : cleanContent;
+      const newNotifs: MentionNotification[] = recipientIds.map((rid) => ({
+        id: `mnt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        recipient_id: rid,
+        sender_name: author.name,
+        task_id: taskId,
+        comment_id: commentId,
+        type: "mention",
+        message_preview: preview,
+        is_read: false,
+        created_at: nowIso,
+      }));
+
+      // Save immediately in shared cloud state so all teammates see comment + mention notification
+      addTaskCommentCloud(createdComment, newNotifs);
+
+      const password = getSessionPassword();
       if (password) {
         try {
           const res = await createTaskComment({
@@ -206,102 +167,72 @@ export function useTaskComments(taskId: string | null) {
               taskId,
               authorId: author.id,
               authorName: author.name,
-              content: content.trim(),
+              content: cleanContent,
               mentionedIds: uniqueMentions,
             },
           });
           if (!res.error && res.comment) {
-            const created = res.comment as TaskComment;
-            setComments((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
-            const localMap = readLocal<Record<string, TaskComment[]>>(LOCAL_COMMENTS_KEY, {});
-            localMap[taskId] = [...(localMap[taskId] ?? []).filter((c) => c.id !== created.id), created];
-            writeLocal(LOCAL_COMMENTS_KEY, localMap);
-            emitChatBus();
-            return created;
+            const dbRow = res.comment as TaskComment;
+            setRemoteComments((prev) => (prev.some((c) => c.id === dbRow.id) ? prev : [...prev, dbRow]));
           }
         } catch {
-          /* fallback to local below */
+          /* shared cloud state already saved */
         }
       }
 
-      // Local fallback
-      setComments((prev) => [...prev, fallbackComment]);
-      const localMap = readLocal<Record<string, TaskComment[]>>(LOCAL_COMMENTS_KEY, {});
-      localMap[taskId] = [...(localMap[taskId] ?? []), fallbackComment];
-      writeLocal(LOCAL_COMMENTS_KEY, localMap);
-
-      const recipientIds = uniqueMentions.filter((id) => id !== author.id);
-      if (recipientIds.length > 0) {
-        const localNotifs = readLocal<MentionNotification[]>(LOCAL_NOTIFS_KEY, []);
-        const preview = content.trim().length > 120 ? `${content.trim().slice(0, 117)}...` : content.trim();
-        const added = recipientIds.map((rid) => ({
-          id: `locn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          recipient_id: rid,
-          sender_name: author.name,
-          task_id: taskId,
-          comment_id: fallbackComment.id,
-          type: "mention",
-          message_preview: preview,
-          is_read: false,
-          created_at: fallbackComment.created_at,
-        }));
-        writeLocal(LOCAL_NOTIFS_KEY, [...added, ...localNotifs]);
-      }
-      emitChatBus();
-      return fallbackComment;
+      return createdComment;
     },
-    [taskId],
+    [taskId, addTaskCommentCloud],
   );
 
   const removeComment = useCallback(
     async (commentId: string, authorId: string) => {
       if (!taskId) return;
+      deleteTaskCommentCloud(commentId);
+      setRemoteComments((prev) => prev.filter((c) => c.id !== commentId));
+
       const password = getSessionPassword();
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
-      const localMap = readLocal<Record<string, TaskComment[]>>(LOCAL_COMMENTS_KEY, {});
-      localMap[taskId] = (localMap[taskId] ?? []).filter((c) => c.id !== commentId);
-      writeLocal(LOCAL_COMMENTS_KEY, localMap);
-      if (password && !commentId.startsWith("loc-")) {
+      if (password && !commentId.startsWith("cmt-")) {
         try {
           await deleteTaskComment({ data: { password, commentId, authorId } });
         } catch {
           /* ignore */
         }
       }
-      emitChatBus();
     },
-    [taskId],
+    [taskId, deleteTaskCommentCloud],
   );
 
   return { comments, loading, sendComment, removeComment, reload: load };
 }
 
 export function useMentionNotifications(recipientId: string) {
-  const [notifications, setNotifications] = useState<MentionNotification[]>([]);
+  const {
+    mentionNotifications: cloudNotifs,
+    markMentionNotificationReadCloud,
+    markAllMentionNotificationsReadCloud,
+  } = useTasks();
+  const [remoteNotifs, setRemoteNotifs] = useState<MentionNotification[]>([]);
 
   const load = useCallback(async () => {
-    if (!recipientId) { setNotifications([]); return; }
-    const password = getSessionPassword();
-    const localAll = readLocal<MentionNotification[]>(LOCAL_NOTIFS_KEY, []);
-    if (!password) {
-      setNotifications(localAll.filter((n) => n.recipient_id === recipientId));
+    if (!recipientId) {
+      setRemoteNotifs([]);
       return;
     }
+    const password = getSessionPassword();
+    if (!password) return;
     try {
       const res = await listUserNotifications({ data: { password, recipientId } });
-      if (!res.error) {
-        setNotifications((res.rows ?? []) as MentionNotification[]);
-      } else {
-        setNotifications(localAll.filter((n) => n.recipient_id === recipientId));
+      if (!res.error && res.rows) {
+        setRemoteNotifs(res.rows as MentionNotification[]);
       }
     } catch {
-      setNotifications(localAll.filter((n) => n.recipient_id === recipientId));
+      /* shared planner_state is already active */
     }
   }, [recipientId]);
 
   useEffect(() => {
     void load();
-    chatBus.add(load);
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
     try {
@@ -320,39 +251,40 @@ export function useMentionNotifications(recipientId: string) {
     }
 
     return () => {
-      chatBus.delete(load);
       if (channel) void supabase.removeChannel(channel);
     };
   }, [recipientId, load]);
 
+  const notifications = useMemo(() => {
+    if (!recipientId) return [];
+    const cloudMine = cloudNotifs.filter((n) => n.recipient_id === recipientId);
+    const merged = new Map<string, MentionNotification>();
+    for (const n of cloudMine) merged.set(n.id, n);
+    for (const n of remoteNotifs) {
+      if (n.recipient_id === recipientId) merged.set(n.id, n);
+    }
+    return Array.from(merged.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }, [recipientId, cloudNotifs, remoteNotifs]);
+
   const markRead = useCallback(
     async (notificationId: string) => {
-      setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)));
-      const localAll = readLocal<MentionNotification[]>(LOCAL_NOTIFS_KEY, []);
-      writeLocal(
-        LOCAL_NOTIFS_KEY,
-        localAll.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)),
-      );
+      markMentionNotificationReadCloud(notificationId);
+      setRemoteNotifs((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)));
       const password = getSessionPassword();
-      if (password && !notificationId.startsWith("locn-")) {
+      if (password && !notificationId.startsWith("mnt-")) {
         try {
           await markUserNotificationRead({ data: { password, recipientId, notificationId } });
         } catch {
           /* ignore */
         }
       }
-      emitChatBus();
     },
-    [recipientId],
+    [recipientId, markMentionNotificationReadCloud],
   );
 
   const markAllRead = useCallback(async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    const localAll = readLocal<MentionNotification[]>(LOCAL_NOTIFS_KEY, []);
-    writeLocal(
-      LOCAL_NOTIFS_KEY,
-      localAll.map((n) => (n.recipient_id === recipientId ? { ...n, is_read: true } : n)),
-    );
+    markAllMentionNotificationsReadCloud(recipientId);
+    setRemoteNotifs((prev) => prev.map((n) => ({ ...n, is_read: true })));
     const password = getSessionPassword();
     if (password) {
       try {
@@ -361,8 +293,7 @@ export function useMentionNotifications(recipientId: string) {
         /* ignore */
       }
     }
-    emitChatBus();
-  }, [recipientId]);
+  }, [recipientId, markAllMentionNotificationsReadCloud]);
 
   return { notifications, markRead, markAllRead, reload: load };
 }

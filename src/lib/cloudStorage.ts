@@ -10,6 +10,8 @@ export type CloudPlannerPayload = {
   availableSubtags?: string[];
   subtagColors?: Record<string, string>;
   plannedEmissions?: unknown[];
+  taskComments?: unknown[];
+  mentionNotifications?: unknown[];
   assignmentNotifications?: unknown[];
   timeLogs?: unknown[];
   companies?: unknown[];
