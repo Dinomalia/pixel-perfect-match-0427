@@ -107,7 +107,8 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               const layers = isCardCollapsed ? [] : hist;
               const qr = !!t.qualityRework;
               const cardStyle = getStatusStyle(t.status, stages);
-              const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
+              const stageColor = getStageColor(t.status, stages);
+              const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
               return (
                <div key={t.id} data-task-id={t.id} className="relative isolate" style={{ paddingTop: layers.length * 40 }}>
                  {layers.map((layer, index) => (
@@ -129,8 +130,14 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
                 onClick={() => { if (!revTask) setViewTask(t); }}
-                style={customBorder ? { borderLeftColor: customBorder } : undefined}
-                className={cn("relative z-10 cursor-grab space-y-2 rounded-lg border border-border border-l-4 bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing", cardStyle.border, t.completedAt && "opacity-70 bg-muted/40")}
+                style={{
+                  borderLeftColor: customBorder ?? stageColor,
+                  borderTopColor: `${stageColor}55`,
+                  borderRightColor: `${stageColor}55`,
+                  borderBottomColor: `${stageColor}55`,
+                  backgroundColor: `${stageColor}16`,
+                }}
+                className={cn("relative z-10 cursor-grab space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing", cardStyle.border, t.completedAt && "opacity-70")}
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{companyOf(t.projectCode)?.name} • {t.projectCode}</p>

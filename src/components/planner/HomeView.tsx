@@ -692,7 +692,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           <div ref={carouselRef} className="kanban-scroll flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
             {queue.map((t, idx) => {
               const st = getStatusStyle(t.status, stages);
-              const customBorder = !STATUS_STYLE[t.status] ? getStageColor(t.status, stages) : undefined;
+              const stageColor = getStageColor(t.status, stages);
+              const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
               const phase = phaseOf(t.phaseId);
               return (
                 <article
@@ -721,9 +722,15 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     setDragOverTaskId(null);
                   }}
                   onClick={() => { setDetailChatOpen(false); setDetail(t); }}
-                  style={customBorder ? { borderLeftColor: customBorder } : undefined}
+                  style={{
+                    borderLeftColor: customBorder ?? stageColor,
+                    borderTopColor: `${stageColor}55`,
+                    borderRightColor: `${stageColor}55`,
+                    borderBottomColor: `${stageColor}55`,
+                    backgroundColor: `${stageColor}16`,
+                  }}
                   className={cn(
-                    "flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-border border-l-4 bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]",
+                    "flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-l-[6px] bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]",
                     st.border,
                     draggedTaskId === t.id && "opacity-50 scale-[0.98]",
                     dragOverTaskId === t.id && "ring-2 ring-primary border-primary",
