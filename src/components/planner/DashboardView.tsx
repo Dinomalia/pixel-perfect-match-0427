@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Calendar, CheckCircle2, Clock, FolderKanban, ListTodo, ShieldAlert } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { AlertTriangle, Calendar, CheckCircle2, FolderKanban, ListTodo } from "lucide-react";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { daysUntil, fmtDate, getStageColor, isOverdue, revOf, useTasks, type Task } from "@/lib/tasks";
@@ -11,6 +14,20 @@ const hasQualityRework = (t: Task) =>
       t.status === "Retrabalho" ||
       t.subtags?.some((s) => s.toLowerCase() === "retrabalho"),
   );
+
+function docMonthKey(t: Task): string {
+  const raw = (t.dueDate || t.completedAt || t.startDate || "").slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(raw) ? raw : "sem-data";
+}
+
+function formatMonthLabel(key: string): string {
+  if (key === "sem-data") return "Sem data";
+  try {
+    return format(parseISO(`${key}-01`), "MMM/yyyy", { locale: ptBR });
+  } catch {
+    return key;
+  }
+}
 
 type PeriodFilter = "total" | "7d" | "15d" | "30d";
 
@@ -49,8 +66,9 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function DashboardView() {
-  const { filtered, projects, stages, companyOf } = useTasks();
+  const { filtered, tasks, projects, stages, companyOf } = useTasks();
   const [period, setPeriod] = useState<PeriodFilter>("total");
+  const [reworkMonth, setReworkMonth] = useState<string>("all");
 
   const periodDocs = useMemo(() => {
     const activeOnly = filtered.filter((t) => !t.completedAt);
@@ -66,19 +84,41 @@ export function DashboardView() {
   const approvedDocs = periodDocs.filter((t) => t.status === "Aprovado").length;
   const overdueDocs = periodDocs.filter(isOverdue);
   const reworkDocs = periodDocs.filter(hasQualityRework);
-  const totalReworkOccurrences = reworkDocs.reduce((acc, t) => acc + Math.max(1, t.qualityRework ?? 1), 0);
-  const reworkPct = totalDocs ? Math.round((reworkDocs.length / totalDocs) * 100) : 0;
 
-  const reworkByProject = useMemo(() => {
-    const map = new Map<string, { project: string; docs: number; occurrences: number }>();
-    for (const t of reworkDocs) {
-      const cur = map.get(t.projectCode) ?? { project: t.projectCode, docs: 0, occurrences: 0 };
-      cur.docs += 1;
-      cur.occurrences += Math.max(1, t.qualityRework ?? 1);
-      map.set(t.projectCode, cur);
+  // Quality Rework Index across ALL documents regardless of project, divided by month
+  const { availableMonths, reworkByMonth, monthAllDocs, monthReworkDocs, totalReworkOccurrences, reworkPct } = useMemo(() => {
+    const monthMap = new Map<string, { month: string; label: string; totalDocs: number; reworkDocs: number; occurrences: number }>();
+    for (const t of tasks) {
+      const m = docMonthKey(t);
+      const entry = monthMap.get(m) ?? { month: m, label: formatMonthLabel(m), totalDocs: 0, reworkDocs: 0, occurrences: 0 };
+      entry.totalDocs += 1;
+      if (hasQualityRework(t)) {
+        entry.reworkDocs += 1;
+        entry.occurrences += Math.max(1, t.qualityRework ?? 1);
+      }
+      monthMap.set(m, entry);
     }
-    return Array.from(map.values()).sort((a, b) => b.occurrences - a.occurrences || b.docs - a.docs);
-  }, [reworkDocs]);
+
+    const sortedMonths = Array.from(monthMap.values()).sort((a, b) => {
+      if (a.month === "sem-data") return 1;
+      if (b.month === "sem-data") return -1;
+      return a.month.localeCompare(b.month);
+    });
+
+    const scopedAll = reworkMonth === "all" ? tasks : tasks.filter((t) => docMonthKey(t) === reworkMonth);
+    const scopedRework = scopedAll.filter(hasQualityRework);
+    const occurrences = scopedRework.reduce((acc, t) => acc + Math.max(1, t.qualityRework ?? 1), 0);
+    const pct = scopedAll.length ? Math.round((scopedRework.length / scopedAll.length) * 100) : 0;
+
+    return {
+      availableMonths: sortedMonths.map((m) => ({ key: m.month, label: m.label })),
+      reworkByMonth: sortedMonths,
+      monthAllDocs: scopedAll,
+      monthReworkDocs: scopedRework,
+      totalReworkOccurrences: occurrences,
+      reworkPct: pct,
+    };
+  }, [tasks, reworkMonth]);
   const activeProjects = new Set(periodDocs.map((t) => t.projectCode)).size;
   const approvalPct = totalDocs ? Math.round((approvedDocs / totalDocs) * 100) : 0;
 
@@ -107,10 +147,6 @@ export function DashboardView() {
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => b.lateCount - a.lateCount || b.docs.length - a.docs.length);
   }, [projects, periodDocs, companyOf]);
-
-  const attentionDocs = periodDocs
-    .filter((t) => isOverdue(t) || t.qualityRework || t.status === "Retrabalho")
-    .slice(0, 10);
 
   return (
     <div className="space-y-6">
@@ -211,33 +247,55 @@ export function DashboardView() {
         </Panel>
       </div>
 
-      <Panel title={`Infográfico · Retrabalho Qualidade (${reworkDocs.length})`}>
-        {reworkDocs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhum documento marcado como Retrabalho Qualidade no período.</p>
+      <section className="rounded-xl border border-border bg-card p-5 shadow-card">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Índice de Retrabalho Qualidade · Todos os Documentos ({monthReworkDocs.length})
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Consolidado geral independente de projeto · {monthAllDocs.length} documento(s) analisado(s)
+            </p>
+          </div>
+          <Select value={reworkMonth} onValueChange={setReworkMonth}>
+            <SelectTrigger className="h-8 w-44 text-xs font-medium" aria-label="Selecionar mês">
+              <SelectValue placeholder="Todos os meses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os meses</SelectItem>
+              {availableMonths.map((m) => (
+                <SelectItem key={m.key} value={m.key}>{m.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {tasks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum documento cadastrado no sistema.</p>
         ) : (
           <div className="space-y-5">
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-3.5">
                 <p className="text-xs font-medium text-orange-700 dark:text-orange-300">Documentos em Retrabalho</p>
-                <p className="mt-1 text-2xl font-bold text-orange-700 dark:text-orange-300">{reworkDocs.length}</p>
+                <p className="mt-1 text-2xl font-bold text-orange-700 dark:text-orange-300">{monthReworkDocs.length}</p>
               </div>
               <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-3.5">
                 <p className="text-xs font-medium text-orange-700 dark:text-orange-300">Total de Ocorrências</p>
                 <p className="mt-1 text-2xl font-bold text-orange-700 dark:text-orange-300">{totalReworkOccurrences}</p>
               </div>
               <div className="rounded-lg border border-border bg-muted/30 p-3.5">
-                <p className="text-xs font-medium text-muted-foreground">Taxa sobre docs em aberto</p>
+                <p className="text-xs font-medium text-muted-foreground">Índice de Retrabalho (%)</p>
                 <p className="mt-1 text-2xl font-bold text-foreground">{reworkPct}%</p>
               </div>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ocorrências por Projeto</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ocorrências por Mês</p>
                 <div className="h-56 w-full rounded-lg border border-border bg-muted/10 p-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={reworkByProject} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
-                      <XAxis dataKey="project" tick={{ fontSize: 11 }} />
+                    <BarChart data={reworkByMonth} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                       <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                       <Tooltip
                         formatter={(value: number, name: string) => [
@@ -246,8 +304,11 @@ export function DashboardView() {
                         ]}
                       />
                       <Bar dataKey="occurrences" radius={[6, 6, 0, 0]}>
-                        {reworkByProject.map((entry, idx) => (
-                          <Cell key={entry.project} fill={idx === 0 ? "#ea580c" : "#f97316"} />
+                        {reworkByMonth.map((entry) => (
+                          <Cell
+                            key={entry.month}
+                            fill={reworkMonth === "all" || reworkMonth === entry.month ? "#ea580c" : "#fdba74"}
+                          />
                         ))}
                       </Bar>
                     </BarChart>
@@ -256,67 +317,38 @@ export function DashboardView() {
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Documentos Marcados</p>
-                <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border px-3">
-                  {reworkDocs.map((t) => (
-                    <div key={t.id} className="flex items-start justify-between gap-2 py-2 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold text-foreground">
-                          {t.sandechCode ? <span className="mr-1.5 font-mono text-primary">{t.sandechCode}</span> : null}
-                          {t.title}
-                        </p>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          {t.projectCode} · {t.qualityReworkNote?.trim() ? t.qualityReworkNote : "Sem motivo especificado"}
-                        </p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Documentos Marcados ({monthReworkDocs.length})
+                </p>
+                {monthReworkDocs.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                    Nenhum documento marcado como Retrabalho Qualidade neste mês.
+                  </p>
+                ) : (
+                  <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border px-3">
+                    {monthReworkDocs.map((t) => (
+                      <div key={t.id} className="flex items-start justify-between gap-2 py-2 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-foreground">
+                            {t.sandechCode ? <span className="mr-1.5 font-mono text-primary">{t.sandechCode}</span> : null}
+                            {t.title}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {t.projectCode} · {t.qualityReworkNote?.trim() ? t.qualityReworkNote : "Sem motivo especificado"}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 font-mono font-semibold text-orange-700 dark:text-orange-300">
+                          {Math.max(1, t.qualityRework ?? 1)}x
+                        </span>
                       </div>
-                      <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 font-mono font-semibold text-orange-700 dark:text-orange-300">
-                        {Math.max(1, t.qualityRework ?? 1)}x
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         )}
-      </Panel>
-
-      <Panel title={`Pontos de atenção (${attentionDocs.length})`}>
-        {attentionDocs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhum documento atrasado ou em retrabalho.</p>
-        ) : (
-          <div className="divide-y divide-border">
-            {attentionDocs.map((t) => {
-              const late = isOverdue(t);
-              return (
-                <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">
-                      {t.sandechCode ? <span className="mr-2 font-mono text-xs text-primary">{t.sandechCode}</span> : null}
-                      {t.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {t.projectCode} · {t.status}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2 text-xs">
-                    {(t.qualityRework || t.status === "Retrabalho") && (
-                      <span className="inline-flex items-center gap-1 rounded bg-status-rework/15 px-2 py-0.5 font-medium text-status-rework">
-                        <ShieldAlert className="h-3 w-3" />Retrabalho
-                      </span>
-                    )}
-                    {late && (
-                      <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-2 py-0.5 font-medium text-destructive">
-                        <Clock className="h-3 w-3" />Prazo: {fmtDate(t.dueDate)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Panel>
+      </section>
     </div>
   );
 }
