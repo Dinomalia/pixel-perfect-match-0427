@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ function IndexPage() {
           try { sessionStorage.removeItem(ME_KEY); } catch {}
           setAuthed(false);
         }} />
-        <Toaster richColors />
+        <Toaster richColors position="bottom-right" closeButton />
       </TooltipProvider>
     </TasksProvider>
   );
@@ -111,6 +111,67 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade" && t.assignees.includes(me));
   const completedCount = filtered.filter((t) => !!t.completedAt).length;
   const totalAlerts = unreadMentions.length + myNewAssignments.length + myOverdue.length + qualityCheckDocs.length;
+
+  const seenNotifKeysRef = useRef<Set<string>>(new Set());
+  const lastSeenMeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedMe) return;
+    if (lastSeenMeRef.current !== selectedMe) {
+      seenNotifKeysRef.current = new Set();
+      lastSeenMeRef.current = selectedMe;
+    }
+
+    const unseenMentions = unreadMentions.filter((n) => !seenNotifKeysRef.current.has(`m:${n.id}`));
+    const unseenAssigns = myNewAssignments.filter((n) => !seenNotifKeysRef.current.has(`a:${n.id}`));
+
+    for (const n of unseenMentions.slice(0, 4)) {
+      seenNotifKeysRef.current.add(`m:${n.id}`);
+      const targetTask = tasks.find((t) => t.id === n.task_id);
+      toast.info(`${n.sender_name} mencionou você`, {
+        description: `${targetTask?.title ?? "Tarefa"}: "${n.message_preview}"`,
+        duration: 7000,
+        action: targetTask
+          ? {
+              label: "Abrir",
+              onClick: () => {
+                void markMentionRead(n.id);
+                setViewingChatOpen(true);
+                setViewing(targetTask);
+              },
+            }
+          : undefined,
+      });
+    }
+    for (const n of unseenMentions.slice(4)) {
+      seenNotifKeysRef.current.add(`m:${n.id}`);
+    }
+
+    for (const n of unseenAssigns.slice(0, 3)) {
+      seenNotifKeysRef.current.add(`a:${n.id}`);
+      const targetTask = tasks.find((t) => t.id === n.taskId);
+      toast.info(
+        `${n.fromPersonName} ${n.action === "removed" ? "retirou de você" : "atribuiu a você"}`,
+        {
+          description: `${n.taskTitle} (${n.projectCode})`,
+          duration: 6000,
+          action: targetTask
+            ? {
+                label: "Abrir",
+                onClick: () => {
+                  markAssignmentRead(n.id);
+                  setViewingChatOpen(false);
+                  setViewing(targetTask);
+                },
+              }
+            : undefined,
+        },
+      );
+    }
+    for (const n of unseenAssigns.slice(3)) {
+      seenNotifKeysRef.current.add(`a:${n.id}`);
+    }
+  }, [selectedMe, unreadMentions, myNewAssignments, tasks, markMentionRead, markAssignmentRead]);
 
   useEffect(() => {
     const QUALITY_REMINDER_KEY = `projecthub-quality-6am-last-${me}`;
