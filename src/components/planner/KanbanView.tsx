@@ -110,6 +110,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               const stageColor = getStageColor(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
               const isHold = (t.subtags ?? []).some((s) => s.trim().toUpperCase() === "HOLD");
+              const holdColor = getSubtagColor("HOLD", subtagColors);
               return (
                <div key={t.id} data-task-id={t.id} className="relative isolate" style={{ paddingTop: layers.length * 40 }}>
                  {layers.map((layer, index) => (
@@ -132,20 +133,23 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
                 onClick={() => { if (!revTask) setViewTask(t); }}
                 style={{
-                  borderLeftColor: isHold ? "#d97706" : (customBorder ?? stageColor),
-                  borderTopColor: isHold ? "#f59e0b" : `${stageColor}45`,
-                  borderRightColor: isHold ? "#f59e0b" : `${stageColor}45`,
-                  borderBottomColor: isHold ? "#f59e0b" : `${stageColor}45`,
+                  borderLeftColor: isHold ? holdColor : (customBorder ?? stageColor),
+                  borderTopColor: isHold ? holdColor : `${stageColor}45`,
+                  borderRightColor: isHold ? holdColor : `${stageColor}45`,
+                  borderBottomColor: isHold ? holdColor : `${stageColor}45`,
+                  boxShadow: isHold ? `0 0 0 2px ${holdColor}40` : undefined,
                 }}
                 className={cn(
                   "relative z-10 cursor-grab space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing",
                   cardStyle.border,
-                  isHold && "ring-2 ring-amber-500/40",
                   t.completedAt && "opacity-70",
                 )}
               >
                 {isHold && (
-                  <div className="flex items-center justify-center gap-1.5 rounded-md bg-amber-500 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs">
+                  <div
+                    style={{ backgroundColor: holdColor }}
+                    className="flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs"
+                  >
                     <PauseCircle className="h-3.5 w-3.5" />
                     <span>PARADO · HOLD</span>
                   </div>

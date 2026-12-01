@@ -695,6 +695,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               const stageColor = getStageColor(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
               const isHold = (t.subtags ?? []).some((s) => s.trim().toUpperCase() === "HOLD");
+              const holdColor = getSubtagColor("HOLD", subtagColors);
               const phase = phaseOf(t.phaseId);
               return (
                 <article
@@ -724,21 +725,24 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   }}
                   onClick={() => { setDetailChatOpen(false); setDetail(t); }}
                   style={{
-                    borderLeftColor: isHold ? "#d97706" : (customBorder ?? stageColor),
-                    borderTopColor: isHold ? "#f59e0b" : `${stageColor}45`,
-                    borderRightColor: isHold ? "#f59e0b" : `${stageColor}45`,
-                    borderBottomColor: isHold ? "#f59e0b" : `${stageColor}45`,
+                    borderLeftColor: isHold ? holdColor : (customBorder ?? stageColor),
+                    borderTopColor: isHold ? holdColor : `${stageColor}45`,
+                    borderRightColor: isHold ? holdColor : `${stageColor}45`,
+                    borderBottomColor: isHold ? holdColor : `${stageColor}45`,
+                    boxShadow: isHold ? `0 0 0 2px ${holdColor}40` : undefined,
                   }}
                   className={cn(
                     "flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-l-[6px] bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]",
                     st.border,
-                    isHold && "ring-2 ring-amber-500/40",
                     draggedTaskId === t.id && "opacity-50 scale-[0.98]",
                     dragOverTaskId === t.id && "ring-2 ring-primary border-primary",
                   )}
                 >
                   {isHold && (
-                    <div className="flex items-center justify-center gap-1.5 rounded-md bg-amber-500 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs">
+                    <div
+                      style={{ backgroundColor: holdColor }}
+                      className="flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs"
+                    >
                       <PauseCircle className="h-3.5 w-3.5" />
                       <span>PARADO · HOLD</span>
                     </div>
