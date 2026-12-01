@@ -1,4 +1,6 @@
 # Revision fixes
+- [x] Correct spreadsheet description/checklist mapping in both formats, preview totals and edit dialog display.
+- [x] Verify batch persistence, regression tests and import/read-back in the app.
 - [x] Separate active revision selection from stored revision data and preserve revision-specific edits.
 - [x] Render two real, clickable rear revision headers.
 - [x] Run regression tests and verify switching and editing in the browser.

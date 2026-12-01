@@ -15,8 +15,12 @@ function ItemToggle({ done, onClick, label }: { done: boolean; onClick: () => vo
   );
 }
 
-export function ChecklistEditor({ task }: { task: Task }) {
-  const { updateChecklist } = useTasks();
+export function ChecklistEditor({ task, onUpdate }: { task: Task; onUpdate?: (patch: Partial<Pick<Task, "checklist" | "showChecklistOnCard">>) => void }) {
+  const { updateChecklist: persistChecklist } = useTasks();
+  const updateChecklist: typeof persistChecklist = (id, update) => {
+    if (onUpdate) onUpdate(update(task));
+    else persistChecklist(id, update);
+  };
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");

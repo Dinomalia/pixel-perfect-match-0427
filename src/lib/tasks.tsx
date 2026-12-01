@@ -779,7 +779,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
             normKey(x.projectCode, x.title) === itemKey
           ),
         );
-        if (idx >= 0) next[idx] = updateRevision(next[idx]!, { ...next[idx]!, ...item, id: next[idx]!.id });
+        const existing = next[idx];
+        if (existing) next[idx] = updateRevision(existing, { ...existing, ...item, id: existing.id });
         else next.push(item);
       }
       return next;
