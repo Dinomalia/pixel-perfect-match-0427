@@ -583,14 +583,19 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
                     >
                       {tag}
                     </button>
-                    <input
-                      type="color"
-                      value={color}
-                      onChange={(e) => setSubtagColor(tag, e.target.value)}
+                    <label
                       title={`Alterar cor da subtag ${tag}`}
-                      aria-label={`Alterar cor da subtag ${tag}`}
-                      className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
-                    />
+                      className="relative inline-block h-3.5 w-3.5 shrink-0 cursor-pointer rounded-full border border-black/20 shadow-xs"
+                      style={{ backgroundColor: color }}
+                    >
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={(e) => setSubtagColor(tag, e.target.value)}
+                        aria-label={`Alterar cor da subtag ${tag}`}
+                        className="sr-only"
+                      />
+                    </label>
                     {tag.toUpperCase() !== "HOLD" && tag.toLowerCase() !== "retrabalho" && (
                       <button
                         type="button"

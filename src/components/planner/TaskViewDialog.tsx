@@ -64,20 +64,26 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent onClick={(e) => e.stopPropagation()} className={cn("max-h-[90vh] gap-0 overflow-hidden p-0", chatOpen ? "sm:max-w-5xl" : "sm:max-w-xl")}>
+      <DialogContent onClick={(e) => e.stopPropagation()} className={cn("max-h-[90vh] gap-0 overflow-hidden p-0", chatOpen ? "sm:max-w-5xl" : "sm:max-w-2xl")}>
         <div className={cn("h-1.5 w-full", !customColor && st.dot)} style={customColor ? { backgroundColor: customColor } : undefined} />
         <div className={cn("flex max-h-[calc(90vh-6px)] flex-col", chatOpen && "lg:grid lg:grid-cols-[1fr_360px]")}>
           <div className={cn("max-h-[calc(90vh-6px)] space-y-5 overflow-y-auto p-6", chatOpen && mobileTab === "chat" && "hidden lg:block")}>
-          <DialogHeader className="space-y-1.5 pr-8 text-left">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <DialogHeader className="space-y-2.5 text-left">
+            <p className="pr-8 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               {companyOf(task.projectCode)?.name} • {task.projectCode}{phase ? ` • ${phase.name}` : ""}
             </p>
-            <div className="flex items-start justify-between gap-3">
-              <DialogTitle className="text-lg leading-snug">{task.title}</DialogTitle>
-              <div className="flex shrink-0 items-center gap-1.5">
+            <DialogTitle className="pr-8 text-lg font-bold leading-snug">{task.title}</DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(task)}</span>
+                <DocTypeBadge type={task.docType} />
+                <StatusBadge status={task.status} />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   size="sm"
                   variant={activeTimer?.taskId === task.id ? "destructive" : "outline"}
+                  className="h-8"
                   onClick={() => {
                     if (activeTimer?.taskId === task.id) {
                       const log = stopTimer(task.assignees[0]);
@@ -93,6 +99,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                 <Button
                   size="sm"
                   variant={task.completedAt ? "secondary" : "outline"}
+                  className="h-8"
                   onClick={() => {
                     toggleCompleteTask(task.id);
                     toast.success(task.completedAt ? "Documento reaberto!" : "Documento concluído!");
@@ -100,12 +107,12 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                 >
                   {task.completedAt ? <><RotateCcw className="h-3.5 w-3.5" />Reabrir</> : <><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />Concluir</>}
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
+                <Button size="sm" variant="outline" className="h-8" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
                 <Button
                   type="button"
                   size="sm"
                   variant={chatOpen ? "default" : "outline"}
-                  className="gap-1.5"
+                  className="h-8 gap-1.5"
                   onClick={() => {
                     const next = !chatOpen;
                     setChatOpen(next);
@@ -119,11 +126,6 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                   </span>
                 </Button>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(task)}</span>
-              <DocTypeBadge type={task.docType} />
-              <StatusBadge status={task.status} />
             </div>
           </DialogHeader>
           <div className="divide-y divide-border rounded-lg border border-border px-4">
@@ -157,14 +159,19 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                     >
                       {tag}
                     </button>
-                    <input
-                      type="color"
-                      value={color}
-                      onChange={(e) => setSubtagColor(tag, e.target.value)}
+                    <label
                       title={`Alterar cor da subtag ${tag}`}
-                      aria-label={`Alterar cor da subtag ${tag}`}
-                      className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
-                    />
+                      className="relative inline-block h-3.5 w-3.5 shrink-0 cursor-pointer rounded-full border border-black/20 shadow-xs"
+                      style={{ backgroundColor: color }}
+                    >
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={(e) => setSubtagColor(tag, e.target.value)}
+                        aria-label={`Alterar cor da subtag ${tag}`}
+                        className="sr-only"
+                      />
+                    </label>
                   </span>
                 );
               })}
