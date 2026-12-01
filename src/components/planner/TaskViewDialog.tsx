@@ -1,14 +1,16 @@
-import { useState } from "react";
-import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { docLabel, fmtDate, getStageColor, getStatusStyle, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { useTaskCommentCounts } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
 import { copyPath, DocTypeBadge, FolderCopy, GedeLink, StatusBadge } from "./Shared";
+import { TaskChatPanel } from "./TaskChatPanel";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Tag; label: string; children: React.ReactNode }) {
   return (
@@ -37,11 +39,20 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
   );
 }
 
-export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
+export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen, currentPersonId }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void; initialChatOpen?: boolean; currentPersonId?: string }) {
   const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, addSubtag, toggleTaskSubtag, toggleCompleteTask, upsertTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const commentCounts = useTaskCommentCounts();
   const [newTag, setNewTag] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
   const [draftNotes, setDraftNotes] = useState("");
+  const [chatOpen, setChatOpen] = useState(Boolean(initialChatOpen));
+  const [mobileTab, setMobileTab] = useState<"details" | "chat">(initialChatOpen ? "chat" : "details");
+
+  useEffect(() => {
+    setChatOpen(Boolean(initialChatOpen));
+    setMobileTab(initialChatOpen ? "chat" : "details");
+  }, [initial?.id, initialChatOpen]);
+
   if (!initial) return null;
   const task = tasks.find((x) => x.id === initial.id) ?? initial;
   const project = projects.find((p) => p.code === task.projectCode);
@@ -49,12 +60,14 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
   const people = task.assignees.map((a) => personById(a)).filter((p) => !!p);
   const st = getStatusStyle(task.status, stages);
   const customColor = !STATUS_STYLE[task.status] ? getStageColor(task.status, stages) : undefined;
+  const chatCount = commentCounts[task.id] ?? 0;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent onClick={(e) => e.stopPropagation()} className="max-h-[90vh] gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent onClick={(e) => e.stopPropagation()} className={cn("max-h-[90vh] gap-0 overflow-hidden p-0", chatOpen ? "sm:max-w-5xl" : "sm:max-w-xl")}>
         <div className={cn("h-1.5 w-full", !customColor && st.dot)} style={customColor ? { backgroundColor: customColor } : undefined} />
-        <div className="max-h-[calc(90vh-6px)] space-y-5 overflow-y-auto p-6">
+        <div className={cn("flex max-h-[calc(90vh-6px)] flex-col", chatOpen && "lg:grid lg:grid-cols-[1fr_360px]")}>
+          <div className={cn("max-h-[calc(90vh-6px)] space-y-5 overflow-y-auto p-6", chatOpen && mobileTab === "chat" && "hidden lg:block")}>
           <DialogHeader className="space-y-1.5 pr-8 text-left">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               {companyOf(task.projectCode)?.name} • {task.projectCode}{phase ? ` • ${phase.name}` : ""}
@@ -88,6 +101,23 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
                   {task.completedAt ? <><RotateCcw className="h-3.5 w-3.5" />Reabrir</> : <><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />Concluir</>}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={chatOpen ? "default" : "outline"}
+                  className="gap-1.5"
+                  onClick={() => {
+                    const next = !chatOpen;
+                    setChatOpen(next);
+                    if (next) setMobileTab("chat");
+                  }}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Chat</span>
+                  <span className={cn("rounded-full px-1.5 py-0.2 text-[10px] font-bold", chatOpen ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary")}>
+                    {chatCount}
+                  </span>
+                </Button>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -218,6 +248,25 @@ export function TaskViewDialog({ task: initial, onClose, onEdit }: { task: Task 
             )}
           </section>
           <div className="border-t border-border pt-4"><ChecklistEditor task={task} /></div>
+          </div>
+          {chatOpen && (
+            <div className="flex max-h-[calc(90vh-6px)] flex-col border-t border-border lg:border-l lg:border-t-0">
+              <div className="flex items-center gap-1 border-b border-border bg-muted/40 p-2 lg:hidden">
+                <Button type="button" size="sm" variant={mobileTab === "details" ? "default" : "ghost"} className="h-7 flex-1 text-xs" onClick={() => setMobileTab("details")}>
+                  Detalhes
+                </Button>
+                <Button type="button" size="sm" variant={mobileTab === "chat" ? "default" : "ghost"} className="h-7 flex-1 text-xs" onClick={() => setMobileTab("chat")}>
+                  Chat ({chatCount})
+                </Button>
+              </div>
+              <TaskChatPanel
+                taskId={task.id}
+                currentPersonId={currentPersonId}
+                onClose={() => { setChatOpen(false); setMobileTab("details"); }}
+                className={cn(mobileTab !== "chat" && "hidden lg:flex")}
+              />
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

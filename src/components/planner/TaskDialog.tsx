@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { toastDeleted } from "./Trash";
-import { Check, Copy, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
+import { Check, Copy, MessageSquare, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { copyPath } from "./Shared";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PRIORITIES, docLabel, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
+import { useTaskCommentCounts } from "@/lib/taskChat";
+import { TaskChatPanel } from "./TaskChatPanel";
+import { cn } from "@/lib/utils";
 
 const schema = z.object({
   title: z.string().trim().min(1, "Informe o título").max(150),
@@ -35,8 +38,11 @@ function parseProjectInput(raw: string): { code: string; name: string } {
   return { code: clean.toUpperCase(), name: clean };
 }
 
-export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status }) {
+export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialChatOpen, currentPersonId }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status; initialChatOpen?: boolean; currentPersonId?: string }) {
   const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addParentProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const commentCounts = useTaskCommentCounts();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"details" | "chat">("details");
   const blank = (): Task => ({
     id: "", title: "", projectCode: "", phaseId: "", docType: "", gedeUrl: "", assignees: [],
     startDate: "", dueDate: "", status: defaultStatus ?? (stages[0]?.name ?? "Elaboração"), priority: "Média", notes: "", sandechCode: "", clientCode: "", subtags: [],
@@ -73,9 +79,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
       if (filters.phase !== "all") f.phaseId = filters.phase;
     }
     setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag(""); setConfirmDiscardOpen(false);
+    setChatOpen(Boolean(initialChatOpen && f.id));
+    setMobileTab(initialChatOpen && f.id ? "chat" : "details");
     setInitialSnapshot(JSON.stringify({ f, cid }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, task, defaultStatus]);
+  }, [open, task, defaultStatus, initialChatOpen]);
 
   const isDirty = Boolean(
     initialSnapshot &&
@@ -149,12 +157,36 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
   };
 
   const showNewProject = form.projectCode === NEW || companyId === NEW;
+  const chatCount = form.id ? (commentCounts[form.id] ?? 0) : 0;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) attemptClose(); else onOpenChange(true); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader><DialogTitle>{form.id ? "Editar documento" : "Novo documento"}</DialogTitle></DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <DialogContent className={cn("max-h-[90vh] overflow-hidden p-0", chatOpen && form.id ? "sm:max-w-5xl" : "sm:max-w-3xl")}>
+        <div className={cn("flex max-h-[90vh] flex-col", chatOpen && form.id && "lg:grid lg:grid-cols-[1fr_360px]")}>
+          <div className={cn("flex max-h-[90vh] flex-col overflow-y-auto p-6", chatOpen && form.id && mobileTab === "chat" && "hidden lg:flex")}>
+            <DialogHeader className="flex flex-row items-center justify-between gap-2 pr-8">
+              <DialogTitle>{form.id ? "Editar documento" : "Novo documento"}</DialogTitle>
+              {form.id && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={chatOpen ? "default" : "outline"}
+                  className="h-8 gap-1.5"
+                  onClick={() => {
+                    const next = !chatOpen;
+                    setChatOpen(next);
+                    if (next) setMobileTab("chat");
+                  }}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Chat</span>
+                  <span className={cn("rounded-full px-1.5 py-0.2 text-[10px] font-bold", chatOpen ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary")}>
+                    {chatCount}
+                  </span>
+                </Button>
+              )}
+            </DialogHeader>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div className="min-w-0 space-y-1.5">
             <Label>1. Empresa / Cliente</Label>
             <div className="flex min-w-0 items-center gap-1.5">
@@ -609,11 +641,31 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
           </div>
           <div className="sm:col-span-2 space-y-1.5"><Label>Descrição / Observações</Label><Textarea rows={3} value={form.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} /></div>
         </div>
-        <DialogFooter className="gap-2">
+        <DialogFooter className="mt-4 gap-2">
           {form.id && <Button variant="outline" className="mr-auto text-destructive" onClick={() => { deleteTask(form.id); onOpenChange(false); toastDeleted("Documento movido para a Lixeira", undo); }}>Excluir</Button>}
           <Button variant="outline" onClick={attemptClose}>Cancelar</Button>
           <Button onClick={save}>Salvar</Button>
         </DialogFooter>
+          </div>
+          {chatOpen && form.id && (
+            <div className="flex max-h-[90vh] flex-col border-t border-border lg:border-l lg:border-t-0">
+              <div className="flex items-center gap-1 border-b border-border bg-muted/40 p-2 lg:hidden">
+                <Button type="button" size="sm" variant={mobileTab === "details" ? "default" : "ghost"} className="h-7 flex-1 text-xs" onClick={() => setMobileTab("details")}>
+                  Detalhes
+                </Button>
+                <Button type="button" size="sm" variant={mobileTab === "chat" ? "default" : "ghost"} className="h-7 flex-1 text-xs" onClick={() => setMobileTab("chat")}>
+                  Chat ({chatCount})
+                </Button>
+              </div>
+              <TaskChatPanel
+                taskId={form.id}
+                currentPersonId={currentPersonId}
+                onClose={() => { setChatOpen(false); setMobileTab("details"); }}
+                className={cn(mobileTab !== "chat" && "hidden lg:flex")}
+              />
+            </div>
+          )}
+        </div>
         {confirmDiscardOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.stopPropagation()}>
             <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">

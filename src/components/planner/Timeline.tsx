@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { fmtDate, getStageColor, getStatusStyle, initials, personById, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { usePlannedEmissions } from "@/lib/plannedEmissions";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
+import { EmissionsView } from "./EmissionsView";
+import { ImportEmissionsDialog } from "./ImportEmissionsDialog";
 import { StatusBadge } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
@@ -31,6 +34,10 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<Task | null>(null);
+  const [subView, setSubView] = useState<"gantt" | "emissions">("gantt");
+  const [importEmissionsOpen, setImportEmissionsOpen] = useState(false);
+  const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
+  const { emissions, loading: emissionsLoading, upsertBatch, deleteWeek } = usePlannedEmissions();
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -85,39 +92,69 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       aria-label="Cronograma Gantt"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold">Cronograma</h2>
-          <p className="text-sm text-muted-foreground">
-            {format(start, "dd MMM", { locale: ptBR })} — {format(addDays(start, days - 1), "dd MMM yyyy", { locale: ptBR })} · {live.length} documento(s)
-          </p>
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <h2 className="text-xl font-bold">Cronograma</h2>
+            <p className="text-sm text-muted-foreground">
+              {subView === "gantt"
+                ? `${format(start, "dd MMM", { locale: ptBR })} — ${format(addDays(start, days - 1), "dd MMM yyyy", { locale: ptBR })} · ${live.length} documento(s)`
+                : "Previsão de Emissões SANDECH da Semana"}
+            </p>
+          </div>
+          <Tabs value={subView} onValueChange={(v) => setSubView(v as "gantt" | "emissions")}>
+            <TabsList className="h-9">
+              <TabsTrigger value="gantt" className="text-xs">Gantt (Projetos)</TabsTrigger>
+              <TabsTrigger value="emissions" className="text-xs">Emissões da Semana</TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {sidebarHidden && (
-            <Button type="button" size="sm" variant="outline" onClick={() => setSidebarHidden(false)}>
-              <PanelLeftOpen className="mr-1.5 h-4 w-4" />Mostrar painel
-            </Button>
-          )}
-          <Tabs value={zoom} onValueChange={(v) => setZoom(v as "day" | "week")}>
-            <TabsList className="h-9">
-              <TabsTrigger value="day" className="text-xs">Dia</TabsTrigger>
-              <TabsTrigger value="week" className="text-xs">Semana</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => setOffset((v) => v - 14)}><ChevronLeft /></Button>
-          <Button variant="outline" onClick={() => setOffset(0)}>Hoje</Button>
-          <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => setOffset((v) => v + 14)}><ChevronRight /></Button>
-          <Button
-            type="button"
-            variant={fullscreen ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFullscreen((f) => !f)}
-            title={fullscreen ? "Sair da tela cheia (Esc)" : "Expandir cronograma em tela cheia"}
-          >
-            {fullscreen ? <><Minimize2 className="mr-1.5 h-4 w-4" />Sair da tela cheia</> : <><Maximize2 className="mr-1.5 h-4 w-4" />Tela cheia</>}
+          <Button type="button" size="sm" variant="outline" onClick={() => setImportEmissionsOpen(true)}>
+            <Upload className="mr-1.5 h-4 w-4" />Importar Emissões (.xlsx)
           </Button>
+          {subView === "gantt" && (
+            <>
+              {sidebarHidden && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setSidebarHidden(false)}>
+                  <PanelLeftOpen className="mr-1.5 h-4 w-4" />Mostrar painel
+                </Button>
+              )}
+              <Tabs value={zoom} onValueChange={(v) => setZoom(v as "day" | "week")}>
+                <TabsList className="h-9">
+                  <TabsTrigger value="day" className="text-xs">Dia</TabsTrigger>
+                  <TabsTrigger value="week" className="text-xs">Semana</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => setOffset((v) => v - 14)}><ChevronLeft /></Button>
+              <Button variant="outline" onClick={() => setOffset(0)}>Hoje</Button>
+              <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => setOffset((v) => v + 14)}><ChevronRight /></Button>
+              <Button
+                type="button"
+                variant={fullscreen ? "default" : "outline"}
+                size="sm"
+                onClick={() => setFullscreen((f) => !f)}
+                title={fullscreen ? "Sair da tela cheia (Esc)" : "Expandir cronograma em tela cheia"}
+              >
+                {fullscreen ? <><Minimize2 className="mr-1.5 h-4 w-4" />Sair da tela cheia</> : <><Maximize2 className="mr-1.5 h-4 w-4" />Tela cheia</>}
+              </Button>
+            </>
+          )}
         </div>
       </div>
+
+      {subView === "emissions" ? (
+        <EmissionsView
+          emissions={emissions}
+          loading={emissionsLoading}
+          selectedWeek={selectedWeek}
+          onSelectWeek={setSelectedWeek}
+          onDeleteWeek={deleteWeek}
+          onOpenImport={() => setImportEmissionsOpen(true)}
+          onOpenTask={(t) => setDetail(t)}
+        />
+      ) : (
+        <>
 
       {/* Legenda de cores sincronizada com as etapas do Kanban */}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
@@ -343,7 +380,19 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       </div>
 
       {live.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground">Nenhum documento para os filtros selecionados.</p>}
+        </>
+      )}
       <TaskViewDialog task={detail} onClose={() => setDetail(null)} onEdit={onEdit} />
+      <ImportEmissionsDialog
+        open={importEmissionsOpen}
+        onClose={() => setImportEmissionsOpen(false)}
+        existingEmissions={emissions}
+        onImport={upsertBatch}
+        onImportedWeeks={(weeks) => {
+          if (weeks.length > 0) setSelectedWeek(weeks[0]!);
+          setSubView("emissions");
+        }}
+      />
     </section>
   );
 }

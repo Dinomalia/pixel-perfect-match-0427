@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useTasks, type ChecklistItem, type Priority, type Task } from "@/lib/tasks";
+import { useTasks, type ChecklistItem, type Priority, type RevisionSnapshot, type Task } from "@/lib/tasks";
+import { getDocumentBaseKey, groupImportRowsByRevision, toRevisionSnapshot } from "@/lib/importRevisions";
 
 interface ParsedRow {
   rowKey: string;
@@ -234,6 +235,11 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
   const availablePhases = useMemo(
     () => (selectedParent ? projectPhases.filter((ph) => ph.parentProjectId === selectedParent.id) : []),
     [projectPhases, selectedParent],
+  );
+  const selectedRows = useMemo(() => rows.filter((r) => r.selected), [rows]);
+  const previewGrouping = useMemo(
+    () => groupImportRowsByRevision(selectedRows, targetProjectCode),
+    [selectedRows, targetProjectCode],
   );
 
   const handleFile = async (file: File) => {
@@ -469,16 +475,35 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     const projectSet = new Set(parentProjects.map((p) => p.code.toUpperCase()));
     const stageSet = new Set(stages.map((s) => s.name.toLowerCase()));
 
+    const resolveAssignees = (names: string[]) => {
+      const ids: string[] = [];
+      for (const name of names) {
+        const key = name.toLowerCase();
+        let pid = personMap.get(key);
+        if (!pid) {
+          const created = addPerson(name, "Colaborador");
+          pid = created.id;
+          personMap.set(key, pid);
+        }
+        ids.push(pid);
+      }
+      return ids;
+    };
+
+    const { groups, groupedRevisionsCount } = groupImportRowsByRevision(selected, targetProjectCode);
     const toUpsert: Task[] = [];
     let skippedDup = 0;
 
-    for (const r of selected) {
+    for (const group of groups) {
+      const r = group.latest;
       const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
+      const baseKey = getDocumentBaseKey(r, targetProjectCode);
       const existing = tasks.find(
         (t) =>
           (r.plannerTaskId && t.plannerTaskId === r.plannerTaskId) ||
           (r.sandechCode && t.sandechCode === r.sandechCode && norm(t.title) === norm(r.title)) ||
-          (t.projectCode.toUpperCase() === resolvedProj && norm(t.title) === norm(r.title)),
+          (t.projectCode.toUpperCase() === resolvedProj && norm(t.title) === norm(r.title)) ||
+          getDocumentBaseKey({ inferredProjectCode: t.projectCode, sandechCode: t.sandechCode, clientCode: t.clientCode, title: t.title }, targetProjectCode) === baseKey,
       );
       if (existing && !updateDuplicates) {
         skippedDup++;
@@ -518,16 +543,20 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       }
 
       // Resolve assignees
-      const assigneeIds: string[] = [];
-      for (const name of r.assigneeNames) {
-        const key = name.toLowerCase();
-        let pid = personMap.get(key);
-        if (!pid) {
-          const created = addPerson(name, "Colaborador");
-          pid = created.id;
-          personMap.set(key, pid);
+      const assigneeIds = resolveAssignees(r.assigneeNames);
+      const olderSnapshots: RevisionSnapshot[] = group.olderRevisions.map(({ row, rev }) => {
+        if (createMissingStages && !stageSet.has(row.status.toLowerCase())) {
+          addStage(row.status, "#64748b");
+          stageSet.add(row.status.toLowerCase());
         }
-        assigneeIds.push(pid);
+        return toRevisionSnapshot(row, rev, resolveAssignees(row.assigneeNames));
+      });
+
+      const mergedHistory: RevisionSnapshot[] = [...(existing?.history ?? [])];
+      for (const snap of olderSnapshots) {
+        if (!mergedHistory.some((h) => h.rev.toUpperCase() === snap.rev.toUpperCase())) {
+          mergedHistory.push(snap);
+        }
       }
 
       const nextTask: Task = {
@@ -546,7 +575,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         assignees: assigneeIds.length > 0 ? assigneeIds : (existing?.assignees ?? []),
         startDate: r.startDate ?? existing?.startDate,
         dueDate: r.dueDate || existing?.dueDate || new Date().toISOString().slice(0, 10),
-        revision: r.revision ?? existing?.revision ?? "0",
+        revision: group.latestRevision || existing?.revision || "0",
         notes: r.notes ?? existing?.notes ?? "",
         qualityRework: r.qualityRework ?? existing?.qualityRework,
         qualityReworkNote: r.qualityReworkNote ?? existing?.qualityReworkNote,
@@ -554,13 +583,14 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         showChecklistOnCard: r.checklist.length > 0 ? true : existing?.showChecklistOnCard,
         subtags: r.subtags.length > 0 ? r.subtags : existing?.subtags,
         completedAt: r.completedAt ?? existing?.completedAt,
-        history: existing?.history,
+        history: mergedHistory.length > 0 ? mergedHistory : undefined,
       };
       toUpsert.push(nextTask);
     }
 
     if (toUpsert.length > 0) upsertManyTasks(toUpsert);
-    toast.success(`${toUpsert.length} tarefa(s) importada(s)${skippedDup ? ` (${skippedDup} duplicada(s) ignorada(s))` : ""}`);
+    const revMsg = groupedRevisionsCount > 0 ? ` (${groupedRevisionsCount} revisão(ões) agrupada(s) no histórico)` : "";
+    toast.success(`${toUpsert.length} documento(s) importado(s)${revMsg}${skippedDup ? ` · ${skippedDup} duplicado(s) ignorado(s)` : ""}`);
     onClose();
     setRows([]);
     setFileName("");
@@ -655,6 +685,19 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           )}
 
           {rows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+              <span>
+                Pré-visualização: <b className="text-foreground">{previewGrouping.uniqueCount}</b> documento(s) único(s) serão criado(s)/atualizado(s)
+              </span>
+              {previewGrouping.groupedRevisionsCount > 0 && (
+                <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-semibold text-primary">
+                  {previewGrouping.groupedRevisionsCount} revisão(ões) agrupada(s) automaticamente no histórico
+                </span>
+              )}
+            </div>
+          )}
+
+          {rows.length > 0 && (
             <div className="max-h-72 overflow-auto rounded-lg border border-border">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 bg-muted/90 font-semibold">
@@ -726,8 +769,8 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button onClick={handleImport} disabled={rows.filter((r) => r.selected).length === 0}>
-            Importar {rows.filter((r) => r.selected).length} tarefa(s)
+          <Button onClick={handleImport} disabled={selectedRows.length === 0}>
+            Importar {previewGrouping.uniqueCount} documento(s)
           </Button>
         </DialogFooter>
       </DialogContent>

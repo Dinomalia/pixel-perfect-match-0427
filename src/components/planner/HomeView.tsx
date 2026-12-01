@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Flame, ListTodo, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Flame, GripVertical, ListTodo, MessageSquare, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
@@ -68,7 +69,11 @@ const ENG_QUOTES = [
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
   const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const [detail, setDetail] = useState<Task | null>(null);
+  const [detailChatOpen, setDetailChatOpen] = useState(false);
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
 
   // Time tracking form state
   const [docSearch, setDocSearch] = useState("");
@@ -144,6 +149,25 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     [ids[idx], ids[target]] = [ids[target]!, ids[idx]!];
     setSortMode("manual");
     reorderPersonalTasks(ids);
+  };
+
+  const handleDropCard = (targetTaskId: string) => {
+    if (!draggedTaskId || draggedTaskId === targetTaskId) {
+      setDraggedTaskId(null);
+      setDragOverTaskId(null);
+      return;
+    }
+    const ids = queue.map((t) => t.id);
+    const fromIdx = ids.indexOf(draggedTaskId);
+    const toIdx = ids.indexOf(targetTaskId);
+    if (fromIdx >= 0 && toIdx >= 0) {
+      const [moved] = ids.splice(fromIdx, 1);
+      if (moved) ids.splice(toIdx, 0, moved);
+      setSortMode("manual");
+      reorderPersonalTasks(ids);
+    }
+    setDraggedTaskId(null);
+    setDragOverTaskId(null);
   };
 
   const toggleKpi = (target: "mine" | "quality" | "rework" | "critical" | "soon") => {
@@ -254,6 +278,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     () => assignmentNotifications.filter((n) => n.toPersonId === me && !n.read),
     [assignmentNotifications, me],
   );
+  const unreadMentions = useMemo(
+    () => mentionNotifications.filter((n) => !n.is_read),
+    [mentionNotifications],
+  );
   const myOverdueDocs = useMemo(
     () => openMine.filter(isOverdue),
     [openMine],
@@ -290,13 +318,27 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           </div>
         </div>
 
-        {(myNewAssignments.length > 0 || myOverdueDocs.length > 0 || myReworkDocs.length > 0 || qualityDocs.length > 0 || !loggedToday) && (
+        {(unreadMentions.length > 0 || myNewAssignments.length > 0 || myOverdueDocs.length > 0 || myReworkDocs.length > 0 || qualityDocs.length > 0 || !loggedToday) && (
           <div className="flex flex-col gap-2 border-t border-border pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Bell className="h-3.5 w-3.5 text-primary" />Notificações para você
+                {unreadMentions.length > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
+                    {unreadMentions.length}
+                  </span>
+                )}
               </span>
               <div className="flex flex-wrap items-center gap-2 text-xs">
+                {unreadMentions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllMentionsRead()}
+                    className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary hover:bg-primary/20"
+                  >
+                    Marcar todas como lidas
+                  </button>
+                )}
                 {myOverdueDocs.length > 0 && (
                   <button
                     type="button"
@@ -306,7 +348,50 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     {myOverdueDocs.length} atrasado(s)
                   </button>
                 )}
-                {myReworkDocs.length > 0 && (
+                {unreadMentions.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {unreadMentions.map((n) => {
+                  const target = tasks.find((t) => t.id === n.task_id);
+                  return (
+                    <div
+                      key={n.id}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void markMentionRead(n.id);
+                          if (target) {
+                            setDetailChatOpen(true);
+                            setDetail(target);
+                          } else {
+                            toast.error("Card não encontrado.");
+                          }
+                        }}
+                        className="flex min-w-0 items-center gap-1.5 text-left hover:underline"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <span className="truncate">
+                          <b className="text-blue-700 dark:text-blue-300">{n.sender_name}</b> mencionou você em{" "}
+                          <b>{target?.title ?? "Tarefa"}</b>:{" "}
+                          <span className="text-muted-foreground">&ldquo;{n.message_preview}&rdquo;</span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{formatRelativeTime(n.created_at)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Marcar menção como lida"
+                        onClick={() => void markMentionRead(n.id)}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {myReworkDocs.length > 0 && (
                   <button
                     type="button"
                     onClick={() => toggleKpi("rework")}
@@ -340,6 +425,49 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 )}
               </div>
             </div>
+            {unreadMentions.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {unreadMentions.map((n) => {
+                  const target = tasks.find((t) => t.id === n.task_id);
+                  return (
+                    <div
+                      key={n.id}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void markMentionRead(n.id);
+                          if (target) {
+                            setDetailChatOpen(true);
+                            setDetail(target);
+                          } else {
+                            toast.error("Card não encontrado.");
+                          }
+                        }}
+                        className="flex min-w-0 items-center gap-1.5 text-left hover:underline"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <span className="truncate">
+                          <b className="text-blue-700 dark:text-blue-300">{n.sender_name}</b> mencionou você em{" "}
+                          <b>{target?.title ?? "Tarefa"}</b>:{" "}
+                          <span className="text-muted-foreground">&ldquo;{n.message_preview}&rdquo;</span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{formatRelativeTime(n.created_at)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Marcar menção como lida"
+                        onClick={() => void markMentionRead(n.id)}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {myReworkDocs.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {myReworkDocs.slice(0, 4).map((t) => (
@@ -502,14 +630,49 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               return (
                 <article
                   key={t.id}
-                  onClick={() => setDetail(t)}
+                  draggable={queue.length > 1}
+                  onDragStart={(e) => {
+                    setDraggedTaskId(t.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", t.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggedTaskId || draggedTaskId === t.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverTaskId !== t.id) setDragOverTaskId(t.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverTaskId === t.id) setDragOverTaskId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropCard(t.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedTaskId(null);
+                    setDragOverTaskId(null);
+                  }}
+                  onClick={() => { setDetailChatOpen(false); setDetail(t); }}
                   style={customBorder ? { borderLeftColor: customBorder } : undefined}
-                  className={cn("flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-border border-l-4 bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]", st.border)}
+                  className={cn(
+                    "flex w-[330px] shrink-0 snap-start cursor-pointer flex-col gap-2.5 rounded-xl border border-border border-l-4 bg-card p-4 shadow-card transition hover:shadow-card-hover sm:w-[360px]",
+                    st.border,
+                    draggedTaskId === t.id && "opacity-50 scale-[0.98]",
+                    dragOverTaskId === t.id && "ring-2 ring-primary border-primary",
+                  )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {companyOf(t.projectCode)?.name} • {t.projectCode}{phase ? ` • ${phase.name}` : ""}
-                    </p>
+                    <div className="flex min-w-0 items-center gap-1">
+                      {queue.length > 1 && (
+                        <span title="Arraste para reordenar" className="cursor-grab text-muted-foreground/70 hover:text-foreground active:cursor-grabbing">
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {companyOf(t.projectCode)?.name} • {t.projectCode}{phase ? ` • ${phase.name}` : ""}
+                      </p>
+                    </div>
                     <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       {queue.length > 1 && (
                         <>
@@ -839,7 +1002,13 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         </section>
       </div>
 
-      <TaskViewDialog task={detail} onClose={() => setDetail(null)} onEdit={onEdit} />
+      <TaskViewDialog
+        task={detail}
+        onClose={() => { setDetail(null); setDetailChatOpen(false); }}
+        onEdit={onEdit}
+        initialChatOpen={detailChatOpen}
+        currentPersonId={me}
+      />
     </div>
   );
 }

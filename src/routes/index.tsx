@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AddPersonDialog } from "@/components/planner/AddPersonDialog";
 import { Toaster } from "@/components/ui/sonner";
 import { TasksProvider, daysUntil, fmtDate, isOverdue, useTasks, type Status, type Task } from "@/lib/tasks";
+import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
 import { exportKanbanToExcel } from "@/lib/exportExcel";
 import { toast } from "sonner";
@@ -84,9 +85,11 @@ function App({ onLogout }: { onLogout?: () => void }) {
   });
   const [editing, setEditing] = useState<Task | null>(null);
   const [viewing, setViewing] = useState<Task | null>(null);
+  const [viewingChatOpen, setViewingChatOpen] = useState(false);
   const [defStatus, setDefStatus] = useState<Status>("Elaboração");
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
 
   useEffect(() => {
     if (!activeTimer) return;
@@ -98,12 +101,13 @@ function App({ onLogout }: { onLogout?: () => void }) {
   const timerTask = activeTimer ? tasks.find((t) => t.id === activeTimer.taskId) : null;
   const currentPerson = people.find((p) => p.id === me);
   const myNewAssignments = assignmentNotifications.filter((n) => n.toPersonId === me && !n.read);
+  const unreadMentions = mentionNotifications.filter((n) => !n.is_read);
   const myOverdue = tasks
     .filter((t) => t.assignees.includes(me) && isOverdue(t))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const qualityCheckDocs = tasks.filter((t) => !t.completedAt && t.status === "Qualidade" && t.assignees.includes(me));
   const completedCount = filtered.filter((t) => !!t.completedAt).length;
-  const totalAlerts = myNewAssignments.length + myOverdue.length + qualityCheckDocs.length;
+  const totalAlerts = unreadMentions.length + myNewAssignments.length + myOverdue.length + qualityCheckDocs.length;
 
   useEffect(() => {
     const QUALITY_REMINDER_KEY = `projecthub-quality-6am-last-${me}`;
@@ -191,6 +195,59 @@ function App({ onLogout }: { onLogout?: () => void }) {
               onInteractOutside={(e) => { if (viewing || open) e.preventDefault(); }}
               onFocusOutside={(e) => { if (viewing || open) e.preventDefault(); }}
             >
+              <div className="flex items-center justify-between border-b border-border bg-primary/5 px-3.5 py-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
+                  <MessageSquare className="h-3.5 w-3.5" />Menções (@)
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {unreadMentions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void markAllMentionsRead()}
+                      className="text-[10px] font-medium text-primary hover:underline"
+                    >
+                      Marcar todas como lidas
+                    </button>
+                  )}
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary">
+                    {unreadMentions.length}
+                  </span>
+                </div>
+              </div>
+              {unreadMentions.length === 0 ? (
+                <p className="border-b border-border p-3 text-center text-xs text-muted-foreground">Nenhuma menção não lida.</p>
+              ) : (
+                <ul className="max-h-48 divide-y divide-border overflow-y-auto border-b border-border">
+                  {unreadMentions.map((n) => {
+                    const targetTask = tasks.find((t) => t.id === n.task_id);
+                    return (
+                      <li key={n.id} className="hover:bg-muted/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void markMentionRead(n.id);
+                            setNotifyOpen(false);
+                            if (targetTask) {
+                              setViewingChatOpen(true);
+                              setViewing(targetTask);
+                            } else {
+                              toast.error("Card não encontrado.");
+                            }
+                          }}
+                          className="w-full px-3.5 py-2 text-left"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-semibold text-primary">{n.sender_name}</span>
+                            <span className="shrink-0 text-[10px] text-muted-foreground">{formatRelativeTime(n.created_at)}</span>
+                          </div>
+                          <p className="truncate text-[11px] font-medium text-foreground">{targetTask?.title ?? "Tarefa"}</p>
+                          <p className="line-clamp-2 text-[11px] text-muted-foreground">&ldquo;{n.message_preview}&rdquo;</p>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3.5 py-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Atribuições e alterações
@@ -488,8 +545,8 @@ function App({ onLogout }: { onLogout?: () => void }) {
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
         {view === "trash" && <TrashView />}
       </main>
-      <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} />
-      <TaskViewDialog task={viewing} onClose={() => setViewing(null)} onEdit={openEdit} />
+      <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} currentPersonId={me} />
+      <TaskViewDialog task={viewing} onClose={() => { setViewing(null); setViewingChatOpen(false); }} onEdit={openEdit} initialChatOpen={viewingChatOpen} currentPersonId={me} />
       <AddPersonDialog open={addingPerson} onClose={() => setAddingPerson(false)} onAdded={setMe} />
       <StageManagerDialog open={stagesOpen} onClose={() => setStagesOpen(false)} />
       <ImportPlannerDialog open={importOpen} onClose={() => setImportOpen(false)} />
