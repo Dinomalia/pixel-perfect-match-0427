@@ -127,6 +127,7 @@ export type RevisionSnapshot = {
   clientCode?: string | undefined;
   qualityRework?: number | undefined;
   qualityReworkNote?: string | undefined;
+  qualityReworkAt?: string | undefined;
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
   subtags?: string[] | undefined;
@@ -157,6 +158,7 @@ export type Task = {
   completedAt?: string | undefined;
   qualityRework?: number | undefined;
   qualityReworkNote?: string | undefined;
+  qualityReworkAt?: string | undefined;
   folderPath?: string | undefined;
   checklist?: ChecklistItem[] | undefined;
   showChecklistOnCard?: boolean | undefined;
@@ -902,7 +904,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     toggleQualityRework: (id) => setTasks((ts) => ts.map((x) => {
       if (x.id !== id) return x;
       const selected = selectRevision(x, activeRevisions[id]);
-      return updateRevision(x, { ...selected, qualityRework: selected.qualityRework ? 0 : 1 });
+      const nextRework = selected.qualityRework ? 0 : 1;
+      return updateRevision(x, {
+        ...selected,
+        qualityRework: nextRework,
+        qualityReworkAt: nextRework > 0 ? (selected.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined,
+      });
     })),
     updateChecklist: (id, fn) => setTasks((ts) => ts.map((x) => {
       if (x.id !== id) return x;

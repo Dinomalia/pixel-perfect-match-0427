@@ -143,6 +143,11 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
     const r = schema.safeParse({ ...form, docType });
     if (!r.success) { toast.error(r.error.issues[0]?.message ?? "Dados inválidos"); return; }
     if (isNewType) addDocType(docType, customTypeName);
+    const hasRework =
+      (form.qualityRework ?? 0) > 0 ||
+      form.status === "Retrabalho" ||
+      (form.subtags ?? []).some((s) => s.toLowerCase() === "retrabalho");
+    const qualityReworkAt = hasRework ? (form.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined;
     upsertTask({
       ...form,
       ...r.data,
@@ -150,6 +155,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
       phaseId,
       sandechCode: form.sandechCode?.trim() || undefined,
       clientCode: form.clientCode?.trim() || undefined,
+      qualityReworkAt,
       subtags: form.subtags ?? [],
       id: form.id || `t${Date.now()}`,
     });
@@ -557,9 +563,10 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
               ))}
             </div>
           </div>
-          <div className="sm:col-span-2 grid gap-3 rounded-md border border-status-rework/40 bg-status-rework/5 p-3 sm:grid-cols-[180px_1fr]">
-            <div className="space-y-1.5"><Label>Retrabalho Qualidade (ocorrências)</Label><Input type="number" min={0} max={99} value={form.qualityRework ?? 0} onChange={(e) => set("qualityRework", Math.max(0, Math.min(99, Number(e.target.value) || 0)))} /></div>
-            <div className="space-y-1.5"><Label>Motivos</Label><Input value={form.qualityReworkNote ?? ""} onChange={(e) => set("qualityReworkNote", e.target.value)} maxLength={300} placeholder="Ex.: inconsistência de tag, norma não atendida" /></div>
+          <div className="sm:col-span-2 grid gap-3 rounded-md border border-status-rework/40 bg-status-rework/5 p-3 sm:grid-cols-[160px_150px_1fr]">
+            <div className="space-y-1.5"><Label>Retrabalho Qualidade</Label><Input type="number" min={0} max={99} value={form.qualityRework ?? 0} onChange={(e) => { const v = Math.max(0, Math.min(99, Number(e.target.value) || 0)); set("qualityRework", v); if (v > 0 && !form.qualityReworkAt) set("qualityReworkAt", new Date().toISOString().slice(0, 10)); }} /></div>
+            <div className="space-y-1.5"><Label>Data do Retrabalho</Label><Input type="date" value={form.qualityReworkAt ?? ""} onChange={(e) => set("qualityReworkAt", e.target.value || undefined)} /></div>
+            <div className="space-y-1.5"><Label>Motivo anotado</Label><Input value={form.qualityReworkNote ?? ""} onChange={(e) => set("qualityReworkNote", e.target.value)} maxLength={300} placeholder="Ex.: inconsistência de tag, norma não atendida" /></div>
           </div>
           <div className="sm:col-span-2 space-y-2">
             <Label className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" />Subtags (ex.: HOLD)</Label>

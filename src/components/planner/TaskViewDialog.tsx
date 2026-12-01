@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, Square, Tag, Users, Briefcase, X } from "lucide-react";
+import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Tag, Users, Briefcase, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -140,6 +140,25 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
+          {((task.qualityRework ?? 0) > 0 || task.status === "Retrabalho" || task.qualityReworkNote?.trim() || (task.subtags ?? []).some((s) => s.toLowerCase() === "retrabalho")) && (
+            <section className="space-y-1.5 rounded-lg border border-status-rework/40 bg-status-rework/10 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-status-rework">
+                  <ShieldAlert className="h-4 w-4" />
+                  Retrabalho Qualidade ({Math.max(1, task.qualityRework ?? 1)}x)
+                </h3>
+                {task.qualityReworkAt && (
+                  <span className="rounded bg-status-rework/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-rework">
+                    Data: {fmtDate(task.qualityReworkAt)}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-foreground">
+                <span className="font-semibold">Motivo: </span>
+                {task.qualityReworkNote?.trim() ? task.qualityReworkNote : <span className="text-muted-foreground">Sem motivo anotado.</span>}
+              </p>
+            </section>
+          )}
           <section className="space-y-2">
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Tag className="h-3.5 w-3.5" />Subtags</h3>
             <div className="flex flex-wrap gap-1.5">

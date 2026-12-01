@@ -16,7 +16,7 @@ const hasQualityRework = (t: Task) =>
   );
 
 function docMonthKey(t: Task): string {
-  const raw = (t.dueDate || t.completedAt || t.startDate || "").slice(0, 7);
+  const raw = (t.qualityReworkAt || t.dueDate || t.completedAt || t.startDate || "").slice(0, 7);
   return /^\d{4}-\d{2}$/.test(raw) ? raw : "sem-data";
 }
 
@@ -334,7 +334,7 @@ export function DashboardView() {
                             {t.title}
                           </p>
                           <p className="truncate text-[11px] text-muted-foreground">
-                            {t.projectCode} · {t.qualityReworkNote?.trim() ? t.qualityReworkNote : "Sem motivo especificado"}
+                            {t.projectCode}{t.qualityReworkAt ? ` · ${fmtDate(t.qualityReworkAt)}` : ""} · {t.qualityReworkNote?.trim() ? t.qualityReworkNote : "Sem motivo especificado"}
                           </p>
                         </div>
                         <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 font-mono font-semibold text-orange-700 dark:text-orange-300">
