@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { docLabel, fmtDate, getStageColor, getStatusStyle, getSubtagColor, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { Label } from "@/components/ui/label";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
@@ -47,10 +48,15 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
   const [draftNotes, setDraftNotes] = useState("");
   const [chatOpen, setChatOpen] = useState(initialChatOpen ?? true);
   const [mobileTab, setMobileTab] = useState<"details" | "chat">(initialChatOpen ? "chat" : "details");
+  const [reworkPopupOpen, setReworkPopupOpen] = useState(false);
+  const [reworkDate, setReworkDate] = useState("");
+  const [reworkNote, setReworkNote] = useState("");
+  const [reworkCount, setReworkCount] = useState(1);
 
   useEffect(() => {
     setChatOpen(initialChatOpen ?? true);
     setMobileTab(initialChatOpen ? "chat" : "details");
+    setReworkPopupOpen(false);
   }, [initial?.id, initialChatOpen]);
 
   if (!initial) return null;
@@ -61,6 +67,14 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
   const st = getStatusStyle(task.status, stages);
   const customColor = !STATUS_STYLE[task.status] ? getStageColor(task.status, stages) : undefined;
   const chatCount = commentCounts[task.id] ?? 0;
+
+  const openReworkPopup = (incrementIfExisting = true) => {
+    setReworkDate(task.qualityReworkAt || new Date().toISOString().slice(0, 10));
+    setReworkNote(task.qualityReworkNote ?? "");
+    const base = task.qualityRework ?? 0;
+    setReworkCount(incrementIfExisting ? base + 1 : Math.max(1, base));
+    setReworkPopupOpen(true);
+  };
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -107,6 +121,17 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                 >
                   {task.completedAt ? <><RotateCcw className="h-3.5 w-3.5" />Reabrir</> : <><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />Concluir</>}
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={(task.qualityRework ?? 0) > 0 ? "secondary" : "outline"}
+                  className="h-8 gap-1.5 border-status-rework/40 text-status-rework hover:bg-status-rework/10"
+                  onClick={() => openReworkPopup(true)}
+                  title="Adicionar Retrabalho Qualidade"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span>Retrabalho</span>
+                </Button>
                 <Button size="sm" variant="outline" className="h-8" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
                 <Button
                   type="button"
@@ -147,11 +172,22 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                   <ShieldAlert className="h-4 w-4" />
                   Retrabalho Qualidade ({Math.max(1, task.qualityRework ?? 1)}x)
                 </h3>
-                {task.qualityReworkAt && (
-                  <span className="rounded bg-status-rework/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-rework">
-                    Data: {fmtDate(task.qualityReworkAt)}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {task.qualityReworkAt && (
+                    <span className="rounded bg-status-rework/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-rework">
+                      Data: {fmtDate(task.qualityReworkAt)}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] text-status-rework hover:bg-status-rework/15"
+                    onClick={() => openReworkPopup(false)}
+                  >
+                    <Pencil className="mr-1 h-3 w-3" />Editar
+                  </Button>
+                </div>
               </div>
               <p className="text-sm text-foreground">
                 <span className="font-semibold">Motivo: </span>
@@ -299,6 +335,87 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             </div>
           )}
         </div>
+        {reworkPopupOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onClick={(e) => { e.stopPropagation(); setReworkPopupOpen(false); }}
+          >
+            <div
+              className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-base font-bold text-status-rework">
+                  <ShieldAlert className="h-4 w-4" />
+                  Retrabalho Qualidade
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReworkPopupOpen(false)}
+                  aria-label="Fechar"
+                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="rework-date">Data do Retrabalho</Label>
+                  <Input
+                    id="rework-date"
+                    type="date"
+                    value={reworkDate}
+                    onChange={(e) => setReworkDate(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rework-count">Ocorrências</Label>
+                  <Input
+                    id="rework-count"
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={reworkCount}
+                    onChange={(e) => setReworkCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)))}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="rework-note">Motivo anotado</Label>
+                <Textarea
+                  id="rework-note"
+                  rows={3}
+                  placeholder="Descreva o motivo do retrabalho..."
+                  value={reworkNote}
+                  onChange={(e) => setReworkNote(e.target.value)}
+                  maxLength={300}
+                  autoFocus
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setReworkPopupOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    upsertTask({
+                      ...task,
+                      qualityRework: reworkCount,
+                      qualityReworkAt: reworkCount > 0 ? (reworkDate || new Date().toISOString().slice(0, 10)) : undefined,
+                      qualityReworkNote: reworkNote.trim() || undefined,
+                    });
+                    setReworkPopupOpen(false);
+                    toast.success("Retrabalho Qualidade salvo!");
+                  }}
+                >
+                  Salvar Retrabalho
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
