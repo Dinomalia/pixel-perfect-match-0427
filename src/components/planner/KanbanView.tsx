@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Layers, Play, Plus, RotateCcw, ShieldAlert, Square, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Layers, PauseCircle, Play, Plus, RotateCcw, ShieldAlert, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
@@ -109,6 +109,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               const cardStyle = getStatusStyle(t.status, stages);
               const stageColor = getStageColor(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
+              const isHold = (t.subtags ?? []).some((s) => s.trim().toUpperCase() === "HOLD");
               return (
                <div key={t.id} data-task-id={t.id} className="relative isolate" style={{ paddingTop: layers.length * 40 }}>
                  {layers.map((layer, index) => (
@@ -131,14 +132,24 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
                 onClick={() => { if (!revTask) setViewTask(t); }}
                 style={{
-                  borderLeftColor: customBorder ?? stageColor,
-                  borderTopColor: `${stageColor}55`,
-                  borderRightColor: `${stageColor}55`,
-                  borderBottomColor: `${stageColor}55`,
-                  backgroundColor: `${stageColor}16`,
+                  borderLeftColor: isHold ? "#d97706" : (customBorder ?? stageColor),
+                  borderTopColor: isHold ? "#f59e0b" : `${stageColor}45`,
+                  borderRightColor: isHold ? "#f59e0b" : `${stageColor}45`,
+                  borderBottomColor: isHold ? "#f59e0b" : `${stageColor}45`,
                 }}
-                className={cn("relative z-10 cursor-grab space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing", cardStyle.border, t.completedAt && "opacity-70")}
+                className={cn(
+                  "relative z-10 cursor-grab space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing",
+                  cardStyle.border,
+                  isHold && "ring-2 ring-amber-500/40",
+                  t.completedAt && "opacity-70",
+                )}
               >
+                {isHold && (
+                  <div className="flex items-center justify-center gap-1.5 rounded-md bg-amber-500 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs">
+                    <PauseCircle className="h-3.5 w-3.5" />
+                    <span>PARADO · HOLD</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{companyOf(t.projectCode)?.name} • {t.projectCode}</p>
                   <div className="flex items-center gap-1">
