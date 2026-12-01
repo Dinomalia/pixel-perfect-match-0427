@@ -11,3 +11,5 @@
 
 - Keep stored document revisions canonical and project the selected revision through a separate active-ID map; selection must never rewrite revision payloads.
 - Route all revision edits through the task provider's revision-aware update helpers so historical edits cannot overwrite the latest version.
+- Share description/checklist spreadsheet mapping across import formats; persist Task.notes and checklist items with `done` in planner_state.data so no separate task-column mapping drops them.
+- Checklist editing in the document form uses draft updates until Save, preventing independent saves from being overwritten by stale form data.

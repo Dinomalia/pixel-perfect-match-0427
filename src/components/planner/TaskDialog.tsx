@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { toastDeleted } from "./Trash";
 import { Check, Copy, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { copyPath } from "./Shared";
+import { ChecklistEditor } from "./Checklist";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -608,6 +609,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus }: { open: 
             </div>
           </div>
           <div className="sm:col-span-2 space-y-1.5"><Label>Descrição / Observações</Label><Textarea rows={3} value={form.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} /></div>
+          <div className="border-t border-border pt-4 sm:col-span-2"><ChecklistEditor task={form} onUpdate={(patch) => setForm((previous) => ({ ...previous, ...patch }))} /></div>
         </div>
         <DialogFooter className="gap-2">
           {form.id && <Button variant="outline" className="mr-auto text-destructive" onClick={() => { deleteTask(form.id); onOpenChange(false); toastDeleted("Documento movido para a Lixeira", undo); }}>Excluir</Button>}

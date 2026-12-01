@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasks, type ChecklistItem, type Priority, type Task } from "@/lib/tasks";
+import { readImportedDocumentFields } from "@/lib/importChecklist";
 
 interface ParsedRow {
   rowKey: string;
@@ -125,23 +126,6 @@ function parseLabels(raw: string): { docType?: string | undefined; stageName?: s
     }
   }
   return { docType, stageName, subtags };
-}
-
-function cleanNotesText(raw: string): string | undefined {
-  if (!raw.trim()) return undefined;
-  const cleanedLines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => {
-      if (!l) return false;
-      if (/^(cliente|c[óo]digo\s+do\s+projeto|c[óo]digo\s+sandech|c[óo]digo\s+cliente|link\s+do\s+ged|link\s+da\s+pasta|caminho|informa[çc][õo]es\s+adicionais)\s*:/i.test(l)) return false;
-      if (/^sandech\s*»\s*biblioteca\s+de\s+documentos/i.test(l)) return false;
-      if (/^https?:\/\/\S+$/i.test(l)) return false;
-      if (/^([A-Za-z]:\\|\\\\)/.test(l)) return false;
-      return true;
-    });
-  const res = cleanedLines.join("\n").trim();
-  return res || undefined;
 }
 
 function extractNotesFields(notes: string) {
@@ -304,6 +288,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const cells = rawRow.map((c) => String(c ?? "").trim());
       if (cells.every((c) => !c)) continue;
       if (found.format === "planner" && isStopRow(cells)) break;
+      const importedFields = readImportedDocumentFields(found.headers, cells);
 
       if (found.format === "kanban") {
         const titleRaw = get(cells, "Título", "Title", "Nome da tarefa");
@@ -322,7 +307,6 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const reworkNote = get(cells, "Motivo Retrabalho", "Motivos") || undefined;
         const gedeUrl = get(cells, "Link GED", "GED");
         const folderPath = get(cells, "Pasta de Rede", "Caminho da pasta", "Caminho") || undefined;
-        const notesRaw = get(cells, "Observações", "Notas", "Descrição") || undefined;
         const sandechCode = get(cells, "Código SANDECH", "Codigo SANDECH") || undefined;
         const clientCode = get(cells, "Código Cliente", "Codigo Cliente") || undefined;
 
@@ -362,8 +346,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           priority: parsePriority(priorityRaw),
           assigneeNames,
           dueDate,
-          notes: notesRaw,
-          checklist: [],
+          ...importedFields,
           subtags: [],
           revision: revisaoRaw,
           qualityRework,
@@ -385,11 +368,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const statusRaw = get(cells, "Status", "Progresso", "Progress");
       const priorityRaw = get(cells, "Prioridade", "Priority");
       const assignedRaw = get(cells, "Atribuído a", "Assigned To");
-      const notesRaw = get(cells, "Notas", "Descrição", "Description", "Notes");
-      const checklistRaw = get(cells, "Itens da lista de verificação", "Checklist Items");
-      const checklistDoneRaw = get(cells, "Itens concluídos da lista de verificação", "Completed Checklist Items");
-      const doneCountMatch = checklistDoneRaw.match(/^(\d+)\s*\/\s*\d+/);
-      const doneCount = doneCountMatch ? Number(doneCountMatch[1]) : 0;
+      const notesRaw = importedFields.notes ?? "";
 
       const bracketMatch = titleRaw.match(/^\[([A-Za-z0-9_-]{2,8})\]\s*(.+)$/);
       const { docType: labelDocType, stageName, subtags } = parseLabels(labelsRaw);
@@ -414,12 +393,6 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       }
 
       const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
-      const checklist: ChecklistItem[] = checklistRaw
-        .split(/[;\n\r]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((text, idx) => ({ id: `imp-${r}-${idx}`, text, done: idx < doneCount }));
-
       const isDuplicate = tasks.some(
         (t) =>
           (plannerTaskId && t.plannerTaskId === plannerTaskId) ||
@@ -445,8 +418,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         assigneeNames,
         startDate: parseExcelDate(rawGet(rawRow, "Data de início", "Start Date")) || undefined,
         dueDate: parseExcelDate(rawGet(rawRow, "Data de conclusão", "Due Date")) || new Date().toISOString().slice(0, 10),
-        notes: cleanNotesText(notesRaw),
-        checklist,
+        ...importedFields,
         subtags,
         completedAt,
         isDuplicate,
@@ -569,13 +541,13 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+      <DialogContent className="min-w-0 max-h-[90vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5 text-primary" />Importar Planilha do Microsoft Planner (.xlsx)</DialogTitle>
           <DialogDescription>Compatível com exportação direta do Microsoft Teams / Planner. Extrai categorias, rótulos, responsáveis, checklists, links GED e caminhos.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="min-w-0 space-y-4 py-2">
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-4">
             <Label htmlFor="planner-xlsx" className="cursor-pointer">
               <span className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
@@ -655,8 +627,14 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           )}
 
           {rows.length > 0 && (
-            <div className="max-h-72 overflow-auto rounded-lg border border-border">
+            <div className="min-w-0 max-w-full max-h-72 overflow-auto rounded-lg border border-border">
               <table className="w-full text-left text-xs">
+                <caption className="bg-background p-3 text-left font-medium text-foreground">
+                  Detectados: {rows.filter((r) => r.notes?.trim()).length} descrição(ões) · {rows.reduce((total, r) => total + r.checklist.length, 0)} item(ns) de checklist
+                  <span className="mt-1 block text-muted-foreground">
+                    Selecionados: {rows.filter((r) => r.selected && r.notes?.trim()).length} descrição(ões) · {rows.filter((r) => r.selected).reduce((total, r) => total + r.checklist.length, 0)} item(ns) de checklist
+                  </span>
+                </caption>
                 <thead className="sticky top-0 bg-muted/90 font-semibold">
                   <tr>
                     <th className="p-2 w-8">
@@ -671,6 +649,8 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                     <th className="p-2">Etapa</th>
                     <th className="p-2">Concluída?</th>
                     <th className="p-2">SANDECH</th>
+                    <th className="p-2">Descrição / Observações</th>
+                    <th className="p-2">Checklist</th>
                     <th className="p-2">Status</th>
                   </tr>
                 </thead>
@@ -709,6 +689,13 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                         </button>
                       </td>
                       <td className="p-2 font-mono">{r.sandechCode ?? "—"}</td>
+                      <td className="min-w-48 max-w-64 p-2"><span className="block max-h-24 overflow-auto whitespace-pre-wrap break-words">{r.notes ?? "—"}</span></td>
+                      <td className="min-w-48 p-2">
+                        <span>{r.checklist.length} item(ns) · {r.checklist.filter((item) => item.done).length} concluído(s)</span>
+                        <ul className="mt-1 max-h-24 space-y-1 overflow-auto">
+                          {r.checklist.map((item) => <li key={item.id} className="flex items-start gap-1.5"><Checkbox checked={item.done} disabled aria-label={item.text} /><span className="whitespace-pre-wrap break-words">{item.text}</span></li>)}
+                        </ul>
+                      </td>
                       <td className="p-2">
                         {r.isDuplicate ? (
                           <span className="inline-flex items-center gap-1 text-amber-600"><AlertCircle className="h-3 w-3" />Duplicada</span>
