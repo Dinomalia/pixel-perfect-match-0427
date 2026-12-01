@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { loadCloudState, saveCloudState, type CloudPlannerPayload } from "./cloudStorage";
+import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -66,6 +67,16 @@ function ensureCoreSubtags(tags: string[]): string[] {
     if (!out.some((x) => x.toLowerCase() === req.toLowerCase())) out.push(req);
   }
   return out;
+}
+
+export const DEFAULT_SUBTAG_COLORS: Record<string, string> = {
+  hold: "#d97706",
+  retrabalho: "#f97316",
+};
+
+export function getSubtagColor(tag: string, subtagColors?: Record<string, string>): string {
+  const key = tag.trim().toLowerCase();
+  return subtagColors?.[key] ?? DEFAULT_SUBTAG_COLORS[key] ?? "#3b82f6";
 }
 
 export type DocType = { code: string; label: string };
@@ -393,9 +404,14 @@ type Ctx = {
   updateStage: (id: string, patch: Partial<Pick<Stage, "name" | "color">>) => void;
   deleteStage: (id: string) => void;
   availableSubtags: string[];
+  subtagColors: Record<string, string>;
+  setSubtagColor: (tag: string, color: string) => void;
   addSubtag: (name: string) => string;
   deleteSubtag: (tag: string) => void;
   toggleTaskSubtag: (taskId: string, tag: string) => void;
+  plannedEmissions: PlannedEmission[];
+  upsertPlannedEmissionsList: (items: PlannedEmissionInput[]) => void;
+  deletePlannedEmissionsWeekCloud: (weekNumber: number) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
   updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes">>) => void;
   deleteTimeLog: (id: string) => void;
@@ -429,6 +445,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [projectPhases, setProjectPhases] = useState<ProjectPhase[]>(SEED_PHASES);
   const [stages, setStages] = useState<Stage[]>(DEFAULT_STAGES);
   const [availableSubtags, setAvailableSubtags] = useState<string[]>(["HOLD", "Retrabalho"]);
+  const [subtagColors, setSubtagColors] = useState<Record<string, string>>(DEFAULT_SUBTAG_COLORS);
+  const [plannedEmissions, setPlannedEmissions] = useState<PlannedEmission[]>([]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
   const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
@@ -469,6 +487,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       projectPhases: SEED_PHASES,
       stages: DEFAULT_STAGES,
       availableSubtags: ["HOLD", "Retrabalho"],
+      subtagColors: { ...DEFAULT_SUBTAG_COLORS } as Record<string, string>,
+      plannedEmissions: [] as PlannedEmission[],
       timeLogs: [] as TimeLog[],
       assignmentNotifications: [] as AssignmentNotification[],
       companies: SEED_COMPANIES,
@@ -487,6 +507,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.projectPhases)) { setProjectPhases(d.projectPhases); initial.projectPhases = d.projectPhases; }
         if (Array.isArray(d.stages) && d.stages.length > 0) { const normSt = normalizeStages(d.stages); setStages(normSt); initial.stages = normSt; }
         if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { const ensured = ensureCoreSubtags(d.availableSubtags); setAvailableSubtags(ensured); initial.availableSubtags = ensured; }
+        if (d.subtagColors && typeof d.subtagColors === "object") { const merged = { ...DEFAULT_SUBTAG_COLORS, ...d.subtagColors }; setSubtagColors(merged); initial.subtagColors = merged; }
+        if (Array.isArray(d.plannedEmissions)) { setPlannedEmissions(d.plannedEmissions); initial.plannedEmissions = d.plannedEmissions; }
         if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
         if (Array.isArray(d.assignmentNotifications)) { setAssignmentNotifications(d.assignmentNotifications); initial.assignmentNotifications = d.assignmentNotifications; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
@@ -506,6 +528,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.projectPhases)) setProjectPhases(data.projectPhases as ProjectPhase[]);
       if (Array.isArray(data.stages) && data.stages.length > 0) setStages(normalizeStages(data.stages as Stage[]));
       if (Array.isArray(data.availableSubtags) && data.availableSubtags.length > 0) setAvailableSubtags(ensureCoreSubtags(data.availableSubtags as string[]));
+      if (data.subtagColors && typeof data.subtagColors === "object") setSubtagColors({ ...DEFAULT_SUBTAG_COLORS, ...(data.subtagColors as Record<string, string>) });
+      if (Array.isArray(data.plannedEmissions)) setPlannedEmissions(data.plannedEmissions as PlannedEmission[]);
       if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
       if (Array.isArray(data.assignmentNotifications)) setAssignmentNotifications(data.assignmentNotifications as AssignmentNotification[]);
       if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
@@ -573,7 +597,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
     localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
@@ -597,7 +621,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       pendingSave.current = false;
       clearTimeout(timer);
     };
-  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -966,6 +990,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks((ts) => ts.map((t) => (t.status === target.name ? { ...t, status: fallback } : t)));
     },
     availableSubtags,
+    subtagColors,
+    setSubtagColor: (tag, color) => {
+      const key = tag.trim().toLowerCase();
+      if (!key) return;
+      setSubtagColors((prev) => ({ ...prev, [key]: color }));
+    },
     addSubtag: (name) => {
       const clean = name.trim();
       if (!clean) return "";
@@ -989,6 +1019,32 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           return { ...t, subtags: next };
         }),
       );
+    },
+    plannedEmissions,
+    upsertPlannedEmissionsList: (items) => {
+      if (items.length === 0) return;
+      const nowIso = new Date().toISOString();
+      setPlannedEmissions((prev) => {
+        const map = new Map<string, PlannedEmission>();
+        for (const row of prev) {
+          map.set(`${row.sandech_code.toUpperCase()}::${row.week_number}`, row);
+        }
+        for (const item of items) {
+          const key = `${item.sandech_code.toUpperCase()}::${item.week_number}`;
+          const existing = map.get(key);
+          map.set(key, {
+            ...item,
+            id: existing?.id ?? `em-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            imported_at: nowIso,
+          });
+        }
+        return Array.from(map.values()).sort(
+          (a, b) => b.week_number - a.week_number || a.forecast_date.localeCompare(b.forecast_date),
+        );
+      });
+    },
+    deletePlannedEmissionsWeekCloud: (weekNumber) => {
+      setPlannedEmissions((prev) => prev.filter((e) => e.week_number !== weekNumber));
     },
     addTimeLog: (log) => {
       const created: TimeLog = { ...log, id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}` };

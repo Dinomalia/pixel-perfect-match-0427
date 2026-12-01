@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { STATUS_STYLE, getStageColor, getStatusStyle, initials, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
+import { STATUS_STYLE, getStageColor, getStatusStyle, getSubtagColor, initials, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
 import { CardChecklist } from "./Checklist";
 import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
@@ -16,7 +16,7 @@ type Col = { key: string; title: string; sub?: string | undefined; dot?: string 
 const UNASSIGNED = "__unassigned__";
 
 export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onEdit, onNew }: { groupBy: GroupBy; me?: string; hideRevisionLayers?: boolean; showCompleted?: boolean; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
-  const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, swapRevision, deleteRevision, deletePerson, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, subtagColors, swapRevision, deleteRevision, deletePerson, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const isCardDone = (t: Task) => t.isLatestCompleted ?? Boolean(t.completedAt);
   const visibleTasks = showCompleted ? filtered : filtered.filter((t) => !isCardDone(t));
   const sortActiveFirst = (list: Task[]) => [...list].sort((a, b) => Number(isCardDone(a)) - Number(isCardDone(b)));
@@ -162,21 +162,18 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                 <h3 className="text-sm font-semibold leading-snug">{t.title}</h3>
                 {(t.subtags?.length ?? 0) > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {t.subtags!.map((tag) => (
-                      <span
-                        key={tag}
-                        className={cn(
-                          "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                          tag.toUpperCase() === "HOLD"
-                            ? "border-amber-600/50 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                            : tag.toLowerCase() === "retrabalho"
-                              ? "border-status-rework/50 bg-status-rework/15 text-status-rework"
-                              : "border-primary/30 bg-primary/10 text-primary",
-                        )}
-                      >
-                        {tag}
-                      </span>
-                    ))}
+                    {t.subtags!.map((tag) => {
+                      const color = getSubtagColor(tag, subtagColors);
+                      return (
+                        <span
+                          key={tag}
+                          style={{ borderColor: color, backgroundColor: `${color}22`, color }}
+                          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                        >
+                          {tag}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
                 {qr && <span className="inline-flex items-center gap-1 rounded-md border border-status-rework/50 bg-status-rework/15 px-2 py-0.5 text-[11px] font-semibold text-status-rework"><ShieldAlert className="h-3 w-3" />Retrabalho Qualidade</span>}

@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PRIORITIES, docLabel, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
+import { PRIORITIES, docLabel, getSubtagColor, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { TaskChatPanel } from "./TaskChatPanel";
 import { cn } from "@/lib/utils";
@@ -40,7 +40,7 @@ function parseProjectInput(raw: string): { code: string; name: string } {
 }
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialChatOpen, currentPersonId }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status; initialChatOpen?: boolean; currentPersonId?: string }) {
-  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addParentProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
+  const { people, projects, parentProjects, projectPhases, stages, companies, docTypes, availableSubtags, subtagColors, setSubtagColor, addSubtag, deleteSubtag, addDocType, updateDocType, deleteDocType, upsertTask, addProject, addParentProject, updateProject, deleteProject, addPhase, renamePhase, deletePhase, addCompany, renameCompany, deleteCompany, deleteTask, undo, companyOf, filters } = useTasks();
   const commentCounts = useTaskCommentCounts();
   const [chatOpen, setChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"details" | "chat">("details");
@@ -566,26 +566,31 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
             <div className="flex flex-wrap gap-1.5">
               {availableSubtags.map((tag) => {
                 const active = (form.subtags ?? []).some((s) => s.toLowerCase() === tag.toLowerCase());
+                const color = getSubtagColor(tag, subtagColors);
                 return (
-                  <span key={tag} className="inline-flex items-center gap-0.5">
+                  <span key={tag} className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/20 pr-1">
                     <button
                       type="button"
                       onClick={() => {
                         const prev = form.subtags ?? [];
                         set("subtags", active ? prev.filter((s) => s.toLowerCase() !== tag.toLowerCase()) : [...prev, tag]);
                       }}
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
-                        active
-                          ? tag.toUpperCase() === "HOLD"
-                            ? "border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                            : tag.toLowerCase() === "retrabalho"
-                              ? "border-status-rework bg-status-rework/20 text-status-rework"
-                              : "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-muted/50 text-muted-foreground hover:bg-accent"
-                      }`}
+                      style={active ? { borderColor: color, backgroundColor: `${color}24`, color } : undefined}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
+                        !active && "border-transparent text-muted-foreground hover:bg-accent",
+                      )}
                     >
                       {tag}
                     </button>
+                    <input
+                      type="color"
+                      value={color}
+                      onChange={(e) => setSubtagColor(tag, e.target.value)}
+                      title={`Alterar cor da subtag ${tag}`}
+                      aria-label={`Alterar cor da subtag ${tag}`}
+                      className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                    />
                     {tag.toUpperCase() !== "HOLD" && tag.toLowerCase() !== "retrabalho" && (
                       <button
                         type="button"

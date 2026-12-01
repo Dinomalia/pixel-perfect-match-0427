@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { extractRevisionFromText } from "@/lib/importRevisions";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
@@ -70,7 +70,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -776,21 +776,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   <h4 className="text-sm font-semibold leading-snug">{t.title}</h4>
                   {(t.subtags?.length ?? 0) > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {t.subtags!.map((tag) => (
-                        <span
-                          key={tag}
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                            tag.toUpperCase() === "HOLD"
-                              ? "border-amber-600/50 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                              : tag.toLowerCase() === "retrabalho"
-                                ? "border-status-rework/50 bg-status-rework/15 text-status-rework"
-                                : "border-primary/30 bg-primary/10 text-primary",
-                          )}
-                        >
-                          {tag}
-                        </span>
-                      ))}
+                      {t.subtags!.map((tag) => {
+                        const color = getSubtagColor(tag, subtagColors);
+                        return (
+                          <span
+                            key={tag}
+                            style={{ borderColor: color, backgroundColor: `${color}22`, color }}
+                            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                          >
+                            {tag}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
