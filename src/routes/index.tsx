@@ -587,7 +587,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
           </div>
         </div>
       )}
-      {view !== "home" && view !== "trash" && (
+      {view === "kanban" && (
         <div className="border-b border-border bg-card">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
             <nav aria-label="Escopo" className="flex flex-wrap items-center gap-1.5">

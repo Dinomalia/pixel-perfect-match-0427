@@ -66,24 +66,20 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function DashboardView() {
-  const { filtered, tasks, projects, parentProjects, stages, companyOf } = useTasks();
+  const { tasks, projects, parentProjects, stages, companyOf } = useTasks();
   const [period, setPeriod] = useState<PeriodFilter>("total");
   const [parentFilter, setParentFilter] = useState<string>("all");
   const [reworkMonth, setReworkMonth] = useState<string>("all");
 
   const periodDocs = useMemo(() => {
-    const activeOnly = filtered.filter((t) => {
-      if (t.completedAt) return false;
-      if (parentFilter !== "all" && t.projectCode !== parentFilter) return false;
-      return true;
-    });
+    const activeOnly = tasks.filter((t) => !t.completedAt && !t.deletedAt);
     if (period === "total") return activeOnly;
     const maxDays = period === "7d" ? 7 : period === "15d" ? 15 : 30;
     return activeOnly.filter((t) => {
       if (!t.dueDate) return false;
       return Math.abs(daysUntil(t.dueDate)) <= maxDays;
     });
-  }, [filtered, period, parentFilter]);
+  }, [tasks, period]);
 
   const totalDocs = periodDocs.length;
   const approvedDocs = periodDocs.filter((t) => t.status === "Aprovado").length;
@@ -127,9 +123,15 @@ export function DashboardView() {
   const activeProjects = new Set(periodDocs.map((t) => t.projectCode)).size;
   const approvalPct = totalDocs ? Math.round((approvedDocs / totalDocs) * 100) : 0;
 
+  const stageDocs = useMemo(
+    () => (parentFilter === "all" ? periodDocs : periodDocs.filter((t) => t.projectCode === parentFilter)),
+    [periodDocs, parentFilter],
+  );
+  const stageTotal = stageDocs.length;
+
   const stageSummary = stages.map((s) => {
-    const count = periodDocs.filter((t) => t.status === s.name).length;
-    const pct = totalDocs ? Math.round((count / totalDocs) * 100) : 0;
+    const count = stageDocs.filter((t) => t.status === s.name).length;
+    const pct = stageTotal ? Math.round((count / stageTotal) * 100) : 0;
     return { ...s, count, pct, color: getStageColor(s.name, stages) };
   });
 
@@ -156,22 +158,9 @@ export function DashboardView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-card">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Calendar className="h-4 w-4 text-primary" />
-            <span>Período de análise</span>
-          </div>
-          <Select value={parentFilter} onValueChange={setParentFilter}>
-            <SelectTrigger className="h-8 w-56 text-xs font-medium" aria-label="Filtrar por Projeto Mãe">
-              <SelectValue placeholder="Todos os Projetos Mãe" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os Projetos Mãe</SelectItem>
-              {parentProjects.map((pp) => (
-                <SelectItem key={pp.id} value={pp.code}>{pp.code} · {pp.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Calendar className="h-4 w-4 text-primary" />
+          <span>Período de análise</span>
         </div>
         <Tabs value={period} onValueChange={(v) => setPeriod(v as PeriodFilter)}>
           <TabsList>
@@ -197,8 +186,22 @@ export function DashboardView() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Documentos por etapa">
-          {totalDocs === 0 ? (
+        <section className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Documentos por etapa</h3>
+            <Select value={parentFilter} onValueChange={setParentFilter}>
+              <SelectTrigger className="h-8 w-52 text-xs font-medium" aria-label="Filtrar por Projeto Mãe">
+                <SelectValue placeholder="Todos os Projetos Mãe" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os Projetos Mãe</SelectItem>
+                {parentProjects.map((pp) => (
+                  <SelectItem key={pp.id} value={pp.code}>{pp.code} · {pp.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {stageTotal === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhum documento nos filtros atuais.</p>
           ) : (
             <div className="grid items-center gap-4 sm:grid-cols-[220px_1fr]">
@@ -225,7 +228,7 @@ export function DashboardView() {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-2xl font-bold leading-none text-foreground">{totalDocs}</span>
+                  <span className="text-2xl font-bold leading-none text-foreground">{stageTotal}</span>
                   <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">docs</span>
                 </div>
               </div>
@@ -244,7 +247,7 @@ export function DashboardView() {
               </div>
             </div>
           )}
-        </Panel>
+        </section>
 
         <Panel title="Documentos em Andamento do Projeto">
           {ongoingByProject.length === 0 ? (
