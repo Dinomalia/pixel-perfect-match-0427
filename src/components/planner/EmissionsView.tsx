@@ -1,21 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Calendar, CheckCircle2, Clock, ExternalLink, KanbanSquare, Percent, Search, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Calendar, Check, CheckCircle2, Clock, Percent, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { extractRevisionFromText } from "@/lib/importRevisions";
-import { fmtDate, useTasks, type Task } from "@/lib/tasks";
+import type { Task } from "@/lib/tasks";
 import type { PlannedEmission } from "@/lib/plannedEmissions";
 
-function normCode(s: string): string {
-  return extractRevisionFromText(s).base.trim().toUpperCase();
+const CHECKED_STORAGE_KEY = "projecthub-emissions-checked-v1";
+
+function loadCheckedMap(): Record<string, boolean> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(CHECKED_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
 }
 
-function formatIsoDate(iso: string | null): string {
-  if (!iso) return "—";
-  return fmtDate(iso);
+function saveCheckedMap(map: Record<string, boolean>): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(CHECKED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
 }
 
 function isOnTimeStatus(status: string): boolean {
@@ -40,7 +51,6 @@ export function EmissionsView({
   onSelectWeek,
   onDeleteWeek,
   onOpenImport,
-  onOpenTask,
 }: {
   emissions: PlannedEmission[];
   loading: boolean;
@@ -48,13 +58,10 @@ export function EmissionsView({
   onSelectWeek: (week: number | null) => void;
   onDeleteWeek: (week: number) => Promise<void>;
   onOpenImport: () => void;
-  onOpenTask: (task: Task) => void;
+  onOpenTask?: (task: Task) => void;
 }) {
-  const { tasks } = useTasks();
-  const [projectFilter, setProjectFilter] = useState("all");
-  const [coordinatorFilter, setCoordinatorFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(loadCheckedMap);
 
   const availableWeeks = useMemo(
     () => Array.from(new Set(emissions.map((e) => e.week_number))).sort((a, b) => b - a),
@@ -76,25 +83,11 @@ export function EmissionsView({
     [emissions, selectedWeek],
   );
 
-  const projects = useMemo(
-    () => Array.from(new Set(weekItems.map((e) => e.project_name).filter(Boolean))).sort(),
-    [weekItems],
-  );
-  const coordinators = useMemo(
-    () => Array.from(new Set(weekItems.map((e) => e.coordinator).filter(Boolean))).sort(),
-    [weekItems],
-  );
-
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return weekItems.filter((e) => {
-      if (projectFilter !== "all" && e.project_name !== projectFilter) return false;
-      if (coordinatorFilter !== "all" && e.coordinator !== coordinatorFilter) return false;
-      if (statusFilter !== "all" && e.emission_status !== statusFilter) return false;
-      if (q && !`${e.sandech_code} ${e.title}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [weekItems, projectFilter, coordinatorFilter, statusFilter, search]);
+    if (!q) return weekItems;
+    return weekItems.filter((e) => `${e.sandech_code} ${e.title}`.toLowerCase().includes(q));
+  }, [weekItems, search]);
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
@@ -108,22 +101,13 @@ export function EmissionsView({
     return { total, onTime, late, pending: pendingItems.length, pendingOverdue, adherence };
   }, [filteredItems, todayIso]);
 
-  // Map Kanban tasks by exact sandechCode and normalized base code
-  const taskByCode = useMemo(() => {
-    const exact = new Map<string, Task>();
-    const base = new Map<string, Task>();
-    for (const t of tasks) {
-      if (!t.sandechCode) continue;
-      exact.set(t.sandechCode.trim().toUpperCase(), t);
-      const b = normCode(t.sandechCode);
-      if (b && !base.has(b)) base.set(b, t);
-    }
-    return { exact, base };
-  }, [tasks]);
-
-  const findMatchingTask = (sandechCode: string): Task | undefined => {
-    const upper = sandechCode.trim().toUpperCase();
-    return taskByCode.exact.get(upper) ?? taskByCode.base.get(normCode(sandechCode));
+  const toggleCheck = (e: PlannedEmission) => {
+    const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+    setCheckedMap((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      saveCheckedMap(next);
+      return next;
+    });
   };
 
   if (loading && emissions.length === 0) {
@@ -149,7 +133,6 @@ export function EmissionsView({
 
   return (
     <div className="space-y-4">
-      {/* Filtros rápidos + Gestão da semana */}
       <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-card p-3.5 shadow-card">
         <Select value={selectedWeek !== null ? String(selectedWeek) : ""} onValueChange={(v) => onSelectWeek(Number(v))}>
           <SelectTrigger className="w-36 font-semibold" aria-label="Semana">
@@ -159,38 +142,6 @@ export function EmissionsView({
             {availableWeeks.map((w) => (
               <SelectItem key={w} value={String(w)}>Semana {w}</SelectItem>
             ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="w-48" aria-label="Projeto">
-            <SelectValue placeholder="Todos os Projetos" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos os Projetos</SelectItem>
-            {projects.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-          </SelectContent>
-        </Select>
-
-        <Select value={coordinatorFilter} onValueChange={setCoordinatorFilter}>
-          <SelectTrigger className="w-44" aria-label="Coordenador">
-            <SelectValue placeholder="Coordenador" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos Coordenadores</SelectItem>
-            {coordinators.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-          </SelectContent>
-        </Select>
-
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-44" aria-label="Situação">
-            <SelectValue placeholder="Situação" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas as Situações</SelectItem>
-            <SelectItem value="Emitidos no Prazo">Emitidos no Prazo</SelectItem>
-            <SelectItem value="Emitidos com Atraso">Emitidos com Atraso</SelectItem>
-            <SelectItem value="Não Emitido">Não Emitido</SelectItem>
           </SelectContent>
         </Select>
 
@@ -221,7 +172,6 @@ export function EmissionsView({
         )}
       </div>
 
-      {/* 5 Cards de Resumo (KPIs) */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
@@ -287,111 +237,49 @@ export function EmissionsView({
         </div>
       </div>
 
-      {/* Tabela de Acompanhamento */}
+      {/* Lista simplificada: apenas Documento + botão Check */}
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border bg-muted/60 font-semibold uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="p-3">Nº SANDECH</th>
-                <th className="p-3">Título</th>
-                <th className="p-3">Projeto</th>
-                <th className="p-3">Coordenador</th>
-                <th className="p-3">Situação GED</th>
-                <th className="p-3">Situação</th>
-                <th className="p-3">Previsão</th>
-                <th className="p-3">Emissão</th>
-                <th className="p-3 text-right">Δ Dias</th>
-                <th className="p-3">GRD</th>
-                <th className="p-3 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={11} className="p-8 text-center text-sm text-muted-foreground">
-                    Nenhum documento encontrado para os filtros selecionados.
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((e) => {
-                  const matchedTask = findMatchingTask(e.sandech_code);
-                  const onTime = isOnTimeStatus(e.emission_status);
-                  const late = isLateStatus(e.emission_status);
-                  const notEmitted = isNotEmittedStatus(e.emission_status);
-                  const overduePending = notEmitted && e.forecast_date < todayIso;
-
-                  return (
-                    <tr key={e.id} className="hover:bg-muted/30">
-                      <td className="whitespace-nowrap p-3 font-mono font-semibold text-foreground">{e.sandech_code}</td>
-                      <td className="max-w-[240px] truncate p-3 font-medium" title={e.title}>{e.title}</td>
-                      <td className="whitespace-nowrap p-3 text-muted-foreground">{e.project_name}</td>
-                      <td className="whitespace-nowrap p-3 text-muted-foreground">{e.coordinator || "—"}</td>
-                      <td className="whitespace-nowrap p-3">{e.ged_status || "—"}</td>
-                      <td className="whitespace-nowrap p-3">
-                        <span
-                          className={cn(
-                            "inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                            onTime
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : late || overduePending
-                                ? "bg-destructive/15 text-destructive"
-                                : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                          )}
-                        >
-                          {e.emission_status}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap p-3 font-mono">{formatIsoDate(e.forecast_date)}</td>
-                      <td className="whitespace-nowrap p-3 font-mono">{formatIsoDate(e.emission_date)}</td>
-                      <td
-                        className={cn(
-                          "whitespace-nowrap p-3 text-right font-mono font-semibold",
-                          e.delta_days === null
-                            ? "text-muted-foreground"
-                            : e.delta_days <= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-destructive",
-                        )}
-                      >
-                        {e.delta_days === null ? "—" : e.delta_days > 0 ? `+${e.delta_days}` : e.delta_days}
-                      </td>
-                      <td className="whitespace-nowrap p-3 font-mono text-muted-foreground">{e.grd_code || "—"}</td>
-                      <td className="whitespace-nowrap p-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {matchedTask && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 gap-1 px-2 text-[11px]"
-                              onClick={() => onOpenTask(matchedTask)}
-                              title="Abrir card correspondente no Kanban"
-                            >
-                              <KanbanSquare className="h-3 w-3 text-primary" />Abrir Card
-                            </Button>
-                          )}
-                          {e.ged_link && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 gap-1 px-2 text-[11px]"
-                              asChild
-                            >
-                              <a href={e.ged_link} target="_blank" rel="noopener noreferrer">
-                                <ExternalLink className="h-3 w-3" />GED
-                              </a>
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        <div className="divide-y divide-border">
+          {filteredItems.length === 0 ? (
+            <p className="p-8 text-center text-sm text-muted-foreground">
+              Nenhum documento encontrado para os filtros selecionados.
+            </p>
+          ) : (
+            filteredItems.map((e) => {
+              const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+              const checked = Boolean(checkedMap[key]);
+              return (
+                <div
+                  key={e.id}
+                  className={cn(
+                    "flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-muted/30",
+                    checked && "bg-emerald-500/5",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className={cn("truncate text-sm font-medium text-foreground", checked && "line-through opacity-70")}>
+                      <span className="mr-2 font-mono text-xs font-semibold text-primary">{e.sandech_code}</span>
+                      {e.title}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checked ? "default" : "outline"}
+                    onClick={() => toggleCheck(e)}
+                    aria-label={checked ? `Desmarcar ${e.sandech_code}` : `Marcar ${e.sandech_code}`}
+                    className={cn(
+                      "h-8 shrink-0 gap-1.5",
+                      checked && "bg-emerald-600 text-white hover:bg-emerald-700",
+                    )}
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>{checked ? "Checado" : "Check"}</span>
+                  </Button>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
