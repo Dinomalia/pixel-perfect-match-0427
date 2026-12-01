@@ -45,11 +45,11 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
   const [newTag, setNewTag] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
   const [draftNotes, setDraftNotes] = useState("");
-  const [chatOpen, setChatOpen] = useState(Boolean(initialChatOpen));
+  const [chatOpen, setChatOpen] = useState(initialChatOpen ?? true);
   const [mobileTab, setMobileTab] = useState<"details" | "chat">(initialChatOpen ? "chat" : "details");
 
   useEffect(() => {
-    setChatOpen(Boolean(initialChatOpen));
+    setChatOpen(initialChatOpen ?? true);
     setMobileTab(initialChatOpen ? "chat" : "details");
   }, [initial?.id, initialChatOpen]);
 
