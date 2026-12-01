@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { daysUntil, fmtDate, getStageColor, isOverdue, revOf, useTasks, type Task } from "@/lib/tasks";
+import { TaskViewDialog } from "./TaskViewDialog";
 
 const hasQualityRework = (t: Task) =>
   Boolean(
@@ -65,11 +66,12 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-export function DashboardView() {
+export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
   const { tasks, projects, parentProjects, stages, companyOf } = useTasks();
   const [period, setPeriod] = useState<PeriodFilter>("total");
   const [parentFilter, setParentFilter] = useState<string>("all");
   const [reworkMonth, setReworkMonth] = useState<string>("all");
+  const [detail, setDetail] = useState<Task | null>(null);
 
   const periodDocs = useMemo(() => {
     const activeOnly = tasks.filter((t) => !t.completedAt && !t.deletedAt);
@@ -370,9 +372,15 @@ export function DashboardView() {
                     Nenhum documento marcado como Retrabalho Qualidade neste mês.
                   </p>
                 ) : (
-                  <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border px-3">
+                  <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border px-1">
                     {monthReworkDocs.map((t) => (
-                      <div key={t.id} className="flex items-start justify-between gap-2 py-2 text-xs">
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setDetail(t)}
+                        className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-2 text-left text-xs transition hover:bg-muted/60"
+                        title="Clique para ver o motivo completo e detalhes do documento"
+                      >
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-semibold text-foreground">
                             {t.sandechCode ? <span className="mr-1.5 font-mono text-primary">{t.sandechCode}</span> : null}
@@ -385,7 +393,7 @@ export function DashboardView() {
                         <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 font-mono font-semibold text-orange-700 dark:text-orange-300">
                           {Math.max(1, t.qualityRework ?? 1)}x
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -394,6 +402,7 @@ export function DashboardView() {
           </div>
         )}
       </section>
+      <TaskViewDialog task={detail} onClose={() => setDetail(null)} onEdit={onEdit ?? (() => {})} />
     </div>
   );
 }

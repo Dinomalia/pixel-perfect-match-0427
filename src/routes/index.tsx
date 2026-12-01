@@ -702,7 +702,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             <KanbanView groupBy={groupBy} me={me} hideRevisionLayers={hideRevisions} showCompleted={showCompleted} onEdit={openEdit} onNew={openNew} />
           </div>
         )}
-        {view === "dashboard" && <DashboardView />}
+        {view === "dashboard" && <DashboardView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
         {view === "trash" && <TrashView />}
       </main>
