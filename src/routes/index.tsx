@@ -30,7 +30,10 @@ import { SelectPersonScreen } from "@/components/planner/SelectPersonScreen";
 const ME_KEY = "projecthub-me-v1";
 
 function IndexPage() {
-  const [authed, setAuthed] = useState(() => isAuthenticated());
+  const [authed, setAuthed] = useState(false);
+  useEffect(() => {
+    if (isAuthenticated()) setAuthed(true);
+  }, []);
   if (!authed) return <LoginScreen onSuccess={() => setAuthed(true)} />;
   return (
     <TasksProvider>

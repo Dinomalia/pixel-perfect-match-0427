@@ -7,9 +7,11 @@ import { Label } from "@/components/ui/label";
 import { verifyPlannerPassword } from "@/lib/api/planner.functions";
 
 const AUTH_KEY = "projecthub-auth-v2";
+let memoryPassword: string | null = null;
 
 export function isAuthenticated(): boolean {
   if (typeof window === "undefined") return false;
+  if (memoryPassword) return true;
   try {
     return !!localStorage.getItem(AUTH_KEY);
   } catch {
@@ -19,6 +21,7 @@ export function isAuthenticated(): boolean {
 
 export function getSessionPassword(): string | null {
   if (typeof window === "undefined") return null;
+  if (memoryPassword) return memoryPassword;
   try {
     return localStorage.getItem(AUTH_KEY);
   } catch {
@@ -27,6 +30,7 @@ export function getSessionPassword(): string | null {
 }
 
 export function clearAuthentication(): void {
+  memoryPassword = null;
   try {
     localStorage.removeItem(AUTH_KEY);
   } catch {}
@@ -59,12 +63,13 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
       return;
     }
     if (ok) {
+      memoryPassword = clean;
       try {
         localStorage.setItem(AUTH_KEY, clean);
       } catch {}
       setLoading(false);
       setAccepted(true);
-      window.setTimeout(() => onSuccess(), 300);
+      onSuccess();
       return;
     }
     setLoading(false);

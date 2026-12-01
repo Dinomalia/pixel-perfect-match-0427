@@ -45,16 +45,17 @@ export function DashboardView() {
   const [period, setPeriod] = useState<PeriodFilter>("total");
 
   const periodDocs = useMemo(() => {
-    if (period === "total") return filtered;
+    const activeOnly = filtered.filter((t) => !t.completedAt);
+    if (period === "total") return activeOnly;
     const maxDays = period === "7d" ? 7 : period === "15d" ? 15 : 30;
-    return filtered.filter((t) => {
+    return activeOnly.filter((t) => {
       if (!t.dueDate) return false;
       return Math.abs(daysUntil(t.dueDate)) <= maxDays;
     });
   }, [filtered, period]);
 
   const totalDocs = periodDocs.length;
-  const approvedDocs = periodDocs.filter((t) => t.status === "Aprovado" || Boolean(t.completedAt)).length;
+  const approvedDocs = periodDocs.filter((t) => t.status === "Aprovado").length;
   const overdueDocs = periodDocs.filter(isOverdue);
   const reworkDocs = periodDocs.filter((t) => t.qualityRework || t.status === "Retrabalho");
   const activeProjects = new Set(periodDocs.map((t) => t.projectCode)).size;
@@ -109,7 +110,7 @@ export function DashboardView() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Projetos ativos" value={activeProjects} icon={FolderKanban} />
-        <Kpi label="Documentos" value={totalDocs} sub={`${approvedDocs} concluído(s)/aprovado(s) (${approvalPct}%)`} icon={ListTodo} />
+        <Kpi label="Documentos em aberto" value={totalDocs} sub={`${approvedDocs} aprovado(s) (${approvalPct}%)`} icon={ListTodo} />
         <Kpi label="Taxa de aprovação" value={`${approvalPct}%`} sub={`${Math.max(0, totalDocs - approvedDocs)} em andamento`} icon={CheckCircle2} />
         <Kpi
           label="Atrasados"
