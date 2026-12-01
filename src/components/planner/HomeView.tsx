@@ -77,11 +77,11 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [detailChatOpen, setDetailChatOpen] = useState(false);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
-  const [checkedEmissions, setCheckedEmissions] = useState<Record<string, boolean>>(() => {
+  const [checkedEmissions, setCheckedEmissions] = useState<Record<string, string | boolean>>(() => {
     if (typeof window === "undefined") return {};
     try {
       const raw = localStorage.getItem("projecthub-emissions-checked-v1");
-      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+      return raw ? (JSON.parse(raw) as Record<string, string | boolean>) : {};
     } catch {
       return {};
     }
@@ -166,9 +166,15 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const toggleEmissionCheck = (e: PlannedEmission) => {
     const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
     setCheckedEmissions((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = new Date().toISOString().slice(0, 10);
+      }
       try {
         localStorage.setItem("projecthub-emissions-checked-v1", JSON.stringify(next));
+        window.dispatchEvent(new Event("projecthub-emissions-check-changed"));
       } catch {
         /* ignore */
       }

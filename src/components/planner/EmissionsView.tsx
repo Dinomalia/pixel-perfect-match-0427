@@ -23,14 +23,22 @@ function loadMap(key: string): Record<string, string> {
   }
 }
 
-function loadCheckedMap(): Record<string, boolean> {
+type CheckedMap = Record<string, string | boolean>;
+
+function loadCheckedMap(): CheckedMap {
   if (typeof window === "undefined") return {};
   try {
     const raw = localStorage.getItem(CHECKED_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    return raw ? (JSON.parse(raw) as CheckedMap) : {};
   } catch {
     return {};
   }
+}
+
+function getCheckedDate(val: string | boolean | undefined, fallbackDate: string): string | null {
+  if (!val) return null;
+  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10);
+  return fallbackDate;
 }
 
 function saveStorage(key: string, value: unknown): void {
@@ -44,21 +52,6 @@ function saveStorage(key: string, value: unknown): void {
 
 function normCode(s: string): string {
   return extractRevisionFromText(s).base.trim().toUpperCase();
-}
-
-function isOnTimeStatus(status: string): boolean {
-  const s = status.toLowerCase();
-  return s.includes("no prazo") || s.includes("em dia");
-}
-
-function isLateStatus(status: string): boolean {
-  const s = status.toLowerCase();
-  return s.includes("com atraso") || s.includes("atrasad");
-}
-
-function isNotEmittedStatus(status: string): boolean {
-  const s = status.toLowerCase();
-  return s.includes("não emitido") || s.includes("nao emitido") || s.includes("pendente");
 }
 
 function LinkCardPopover({
@@ -145,8 +138,18 @@ export function EmissionsView({
 }) {
   const { tasks } = useTasks();
   const [search, setSearch] = useState("");
-  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(loadCheckedMap);
+  const [checkedMap, setCheckedMap] = useState<CheckedMap>(loadCheckedMap);
   const [linkedCards, setLinkedCards] = useState<Record<string, string>>(() => loadMap(LINKED_CARD_STORAGE_KEY));
+
+  useEffect(() => {
+    const sync = () => setCheckedMap(loadCheckedMap());
+    window.addEventListener("projecthub-emissions-check-changed", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("projecthub-emissions-check-changed", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const availableWeeks = useMemo(
     () => Array.from(new Set(emissions.map((e) => e.week_number))).sort((a, b) => b - a),
@@ -176,16 +179,6 @@ export function EmissionsView({
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
-  const kpis = useMemo(() => {
-    const total = filteredItems.length;
-    const onTime = filteredItems.filter((e) => isOnTimeStatus(e.emission_status)).length;
-    const late = filteredItems.filter((e) => isLateStatus(e.emission_status)).length;
-    const pendingItems = filteredItems.filter((e) => isNotEmittedStatus(e.emission_status));
-    const pendingOverdue = pendingItems.some((e) => e.forecast_date < todayIso);
-    const adherence = total > 0 ? Math.round((onTime / total) * 100) : 0;
-    return { total, onTime, late, pending: pendingItems.length, pendingOverdue, adherence };
-  }, [filteredItems, todayIso]);
-
   const taskLookup = useMemo(() => {
     const byId = new Map<string, Task>();
     const exact = new Map<string, Task>();
@@ -213,6 +206,36 @@ export function EmissionsView({
     return { task: autoTask, isManual: false };
   };
 
+  const kpis = useMemo(() => {
+    const total = filteredItems.length;
+    let onTime = 0;
+    let late = 0;
+    let pending = 0;
+    let pendingOverdue = false;
+
+    for (const e of filteredItems) {
+      const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+      const { task: linkedTask } = getLinkedTask(e);
+      const deadline = linkedTask?.dueDate || e.forecast_date;
+      const checkedDate = getCheckedDate(checkedMap[key], e.emission_date || todayIso);
+
+      if (checkedDate) {
+        if (deadline && checkedDate > deadline) {
+          late += 1;
+        } else {
+          onTime += 1;
+        }
+      } else {
+        pending += 1;
+        if (deadline && deadline < todayIso) {
+          pendingOverdue = true;
+        }
+      }
+    }
+
+    return { total, onTime, late, pending, pendingOverdue };
+  }, [filteredItems, checkedMap, linkedCards, taskLookup, todayIso]);
+
   const linkCard = (e: PlannedEmission, task: Task) => {
     const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
     setLinkedCards((prev) => {
@@ -236,8 +259,14 @@ export function EmissionsView({
   const toggleCheck = (e: PlannedEmission) => {
     const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
     setCheckedMap((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = new Date().toISOString().slice(0, 10);
+      }
       saveStorage(CHECKED_STORAGE_KEY, next);
+      window.dispatchEvent(new Event("projecthub-emissions-check-changed"));
       return next;
     });
   };
@@ -304,7 +333,7 @@ export function EmissionsView({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>Total Previsto na Semana</span>
@@ -358,14 +387,6 @@ export function EmissionsView({
             <AlertTriangle className="h-4 w-4" />
           </div>
           <p className="mt-2 text-2xl font-bold text-destructive">{kpis.late}</p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>% de Aderência</span>
-            <Percent className="h-4 w-4 text-primary" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-primary">{kpis.adherence}%</p>
         </div>
       </div>
 
