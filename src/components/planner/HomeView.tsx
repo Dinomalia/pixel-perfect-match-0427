@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Flame, GripVertical, ListTodo, MessageSquare, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Flame, GripVertical, KanbanSquare, ListTodo, MessageSquare, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { extractRevisionFromText } from "@/lib/importRevisions";
+import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
@@ -70,10 +72,20 @@ const ENG_QUOTES = [
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
   const { tasks, companyOf, phaseOf, stages, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
+  const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
   const [detailChatOpen, setDetailChatOpen] = useState(false);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+  const [checkedEmissions, setCheckedEmissions] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = localStorage.getItem("projecthub-emissions-checked-v1");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Time tracking form state
   const [docSearch, setDocSearch] = useState("");
@@ -108,6 +120,61 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const criticalList = open.filter((t) => t.priority === "Crítica");
   const soon = open.filter((t) => daysUntil(t.dueDate) <= 3);
   const late = open.filter((t) => daysUntil(t.dueDate) < 0).length;
+
+  const { latestWeek, myWeeklyEmissions, emissionTaskIds } = useMemo(() => {
+    if (emissions.length === 0) {
+      return { latestWeek: null as number | null, myWeeklyEmissions: [] as Array<{ emission: PlannedEmission; task: Task }>, emissionTaskIds: new Set<string>() };
+    }
+    const maxWeek = Math.max(...emissions.map((e) => e.week_number));
+    let manualMap: Record<string, string> = {};
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("projecthub-emissions-linked-cards-v1");
+        manualMap = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        manualMap = {};
+      }
+    }
+    const myById = new Map(mine.map((t) => [t.id, t]));
+    const myExact = new Map<string, Task>();
+    const myBase = new Map<string, Task>();
+    for (const t of mine) {
+      if (!t.sandechCode) continue;
+      myExact.set(t.sandechCode.trim().toUpperCase(), t);
+      const b = extractRevisionFromText(t.sandechCode).base.trim().toUpperCase();
+      if (b && !myBase.has(b)) myBase.set(b, t);
+    }
+
+    const matched: Array<{ emission: PlannedEmission; task: Task }> = [];
+    const ids = new Set<string>();
+    for (const e of emissions) {
+      if (e.week_number !== maxWeek) continue;
+      const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+      const manualTask = manualMap[key] ? myById.get(manualMap[key]!) : undefined;
+      const autoTask =
+        myExact.get(e.sandech_code.trim().toUpperCase()) ??
+        myBase.get(extractRevisionFromText(e.sandech_code).base.trim().toUpperCase());
+      const task = manualTask ?? autoTask;
+      if (task) {
+        matched.push({ emission: e, task });
+        ids.add(task.id);
+      }
+    }
+    return { latestWeek: maxWeek, myWeeklyEmissions: matched, emissionTaskIds: ids };
+  }, [emissions, mine]);
+
+  const toggleEmissionCheck = (e: PlannedEmission) => {
+    const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+    setCheckedEmissions((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem("projecthub-emissions-checked-v1", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   const visibleDocs = useMemo(() => {
     if (kpiFilter === "mine") return openMine;
@@ -697,6 +764,11 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         </>
                       )}
                       <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(t)}</span>
+                      {emissionTaskIds.has(t.id) && latestWeek !== null && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                          Emissão S{latestWeek}
+                        </span>
+                      )}
                       <DocTypeBadge type={t.docType} />
                     </div>
                   </div>
@@ -779,6 +851,70 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
           </div>
         )}
       </section>
+
+      {myWeeklyEmissions.length > 0 && latestWeek !== null && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              <Calendar className="h-4 w-4 text-primary" />
+              Emissões da Semana (S{latestWeek}) · Atribuídas a você ({myWeeklyEmissions.length})
+            </h3>
+          </div>
+          <div className="divide-y divide-border rounded-lg border border-border">
+            {myWeeklyEmissions.map(({ emission: e, task }) => {
+              const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
+              const checked = Boolean(checkedEmissions[key]);
+              const gedUrl = e.ged_link || task.gedeUrl || "";
+              return (
+                <div
+                  key={e.id}
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-muted/30",
+                    checked && "bg-emerald-500/5",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className={cn("truncate text-sm font-medium text-foreground", checked && "line-through opacity-70")}>
+                      <span className="mr-2 font-mono text-xs font-semibold text-primary">{e.sandech_code}</span>
+                      {e.title}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {gedUrl && (
+                      <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-xs" asChild>
+                        <a href={gedUrl} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>GED</span>
+                        </a>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => { setDetailChatOpen(false); setDetail(task); }}
+                    >
+                      <KanbanSquare className="h-3.5 w-3.5 text-primary" />
+                      <span>Abrir Card</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={checked ? "default" : "outline"}
+                      onClick={() => toggleEmissionCheck(e)}
+                      className={cn("h-8 gap-1.5 text-xs", checked && "bg-emerald-600 text-white hover:bg-emerald-700")}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{checked ? "Checado" : "Check"}</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Apontamento Diário de Horas + Resumo Semanal */}
       <div className="grid gap-6 lg:grid-cols-5">
