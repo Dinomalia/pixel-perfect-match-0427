@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Eye, EyeOff, KanbanSquare, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +41,17 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoading(false);
+      return;
+    }
+    const id = window.setTimeout(() => setSlowLoading(true), 2000);
+    return () => window.clearTimeout(id);
+  }, [loading]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -69,7 +79,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
       } catch {}
       setLoading(false);
       setAccepted(true);
-      onSuccess();
+      window.setTimeout(() => onSuccess(), 450);
       return;
     }
     setLoading(false);
@@ -90,6 +100,21 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             </div>
           </div>
         </div>
+        {accepted ? (
+          <div className="flex flex-col items-center justify-center space-y-3 p-8 text-center">
+            <div className="grid h-12 w-12 place-items-center rounded-full bg-emerald-500/15 text-emerald-600">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-foreground">Senha confirmada!</h2>
+              <p className="text-xs text-muted-foreground">Deu certo! Estamos carregando seu painel...</p>
+            </div>
+            <div className="flex items-center gap-2 pt-1 text-xs font-medium text-primary">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Preparando workspace...</span>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={submit} className="space-y-4 p-6">
           <div className="space-y-1">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -127,7 +152,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             {loading && (
               <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                Verificando senha no servidor...
+                {slowLoading ? "Servidor acordando, aguarde alguns segundos..." : "Verificando senha no servidor..."}
               </p>
             )}
             {accepted && (
@@ -147,6 +172,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             )}
           </Button>
         </form>
+        )}
       </div>
     </div>
   );
