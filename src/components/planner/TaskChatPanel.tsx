@@ -155,7 +155,7 @@ export function TaskChatPanel({
 
   return (
     <div className={cn("flex h-full min-h-[380px] flex-col border-border bg-muted/20", className)}>
-      <div className="flex items-center justify-between border-b border-border bg-card px-4 py-3">
+      <div className="flex items-center justify-between border-b border-border bg-card px-4 py-3 pr-11">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-primary" />
           <h3 className="text-sm font-semibold">Chat da tarefa</h3>
@@ -164,7 +164,7 @@ export function TaskChatPanel({
           </span>
         </div>
         {onClose && (
-          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="Fechar chat">
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 lg:hidden" onClick={onClose} aria-label="Fechar chat">
             <X className="h-4 w-4" />
           </Button>
         )}

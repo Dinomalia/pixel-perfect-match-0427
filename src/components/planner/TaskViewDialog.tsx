@@ -15,8 +15,13 @@ import { TaskChatPanel } from "./TaskChatPanel";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Tag; label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[140px_1fr] items-center gap-3 py-2.5">
-      <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Icon className="h-3.5 w-3.5" />{label}</span>
+    <div className="grid grid-cols-[148px_1fr] items-center gap-3 py-2.5">
+      <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-muted/80 text-muted-foreground">
+          <Icon className="h-3.5 w-3.5" />
+        </span>
+        {label}
+      </span>
       <div className="min-w-0 text-sm">{children}</div>
     </div>
   );
@@ -81,13 +86,13 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
       <DialogContent onClick={(e) => e.stopPropagation()} className={cn("max-h-[90vh] gap-0 overflow-hidden p-0", chatOpen ? "sm:max-w-5xl" : "sm:max-w-2xl")}>
         <div className={cn("h-1.5 w-full", !customColor && st.dot)} style={customColor ? { backgroundColor: customColor } : undefined} />
         <div className={cn("flex max-h-[calc(90vh-6px)] flex-col", chatOpen && "lg:grid lg:grid-cols-[1fr_360px]")}>
-          <div className={cn("max-h-[calc(90vh-6px)] space-y-5 overflow-y-auto p-6", chatOpen && mobileTab === "chat" && "hidden lg:block")}>
-          <DialogHeader className="space-y-2.5 text-left">
-            <p className="pr-8 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <div className={cn("max-h-[calc(90vh-6px)] overflow-y-auto bg-background", chatOpen && mobileTab === "chat" && "hidden lg:block")}>
+          <DialogHeader className="space-y-2.5 border-b border-border bg-gradient-to-b from-muted/50 to-card px-6 pb-4 pt-5 text-left">
+            <p className="pr-8 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {companyOf(task.projectCode)?.name} • {task.projectCode}{phase ? ` • ${phase.name}` : ""}
             </p>
-            <DialogTitle className="pr-8 text-lg font-bold leading-snug">{task.title}</DialogTitle>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <DialogTitle className="pr-8 text-xl font-bold leading-snug tracking-tight">{task.title}</DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {revOf(task)}</span>
                 <DocTypeBadge type={task.docType} />
@@ -153,7 +158,8 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
               </div>
             </div>
           </DialogHeader>
-          <div className="divide-y divide-border rounded-lg border border-border px-4">
+          <div className="space-y-4 p-6">
+          <div className="divide-y divide-border/70 rounded-xl border border-border bg-card px-4 shadow-xs">
             <Row icon={Building2} label="Cliente">{companyOf(task.projectCode)?.name ?? "—"}</Row>
             <Row icon={Briefcase} label="Projeto">{task.projectCode}{project ? ` · ${project.name}` : ""}</Row>
             {phase && <Row icon={Layers} label="Fase">{phase.name}</Row>}
@@ -166,7 +172,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
           {((task.qualityRework ?? 0) > 0 || task.status === "Retrabalho" || task.qualityReworkNote?.trim() || (task.subtags ?? []).some((s) => s.toLowerCase() === "retrabalho")) && (
-            <section className="space-y-1.5 rounded-lg border border-status-rework/40 bg-status-rework/10 p-3.5">
+            <section className="space-y-1.5 rounded-xl border border-status-rework/40 border-l-4 border-l-status-rework bg-status-rework/10 p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-status-rework">
                   <ShieldAlert className="h-4 w-4" />
@@ -195,7 +201,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
               </p>
             </section>
           )}
-          <section className="space-y-2">
+          <section className="space-y-2.5 rounded-xl border border-border bg-card p-4 shadow-xs">
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Tag className="h-3.5 w-3.5" />Subtags</h3>
             <div className="flex flex-wrap gap-1.5">
               {availableSubtags.map((tag) => {
@@ -265,7 +271,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
               </Button>
             </div>
           </section>
-          <section className="space-y-2">
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4 shadow-xs">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><NotebookPen className="h-3.5 w-3.5" />Descrição / Observações</h3>
               {!editingNotes && (
@@ -314,7 +320,8 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
               </div>
             )}
           </section>
-          <div className="border-t border-border pt-4"><ChecklistEditor task={task} /></div>
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs"><ChecklistEditor task={task} /></div>
+          </div>
           </div>
           {chatOpen && (
             <div className="flex max-h-[calc(90vh-6px)] flex-col border-t border-border lg:border-l lg:border-t-0">
