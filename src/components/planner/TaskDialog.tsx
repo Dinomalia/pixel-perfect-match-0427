@@ -278,7 +278,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
             )}
           </div>
           <div className="min-w-0 space-y-1.5">
-            <Label>2. Projeto Mãe</Label>
+            <Label>2. Projeto</Label>
             <div className="flex min-w-0 items-center gap-1.5">
               <Select value={companyId === NEW ? NEW : form.projectCode} onValueChange={(v) => { set("projectCode", v); set("phaseId", ""); setRenamingPhase(false); setEditingProject(false); }} disabled={companyId === NEW}>
                 <SelectTrigger className="min-w-0 flex-1 [&>span]:truncate"><SelectValue placeholder="Selecione" /></SelectTrigger>

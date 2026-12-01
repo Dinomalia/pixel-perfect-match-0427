@@ -190,11 +190,11 @@ export function DashboardView() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Documentos por etapa</h3>
             <Select value={parentFilter} onValueChange={setParentFilter}>
-              <SelectTrigger className="h-8 w-52 text-xs font-medium" aria-label="Filtrar por Projeto Mãe">
-                <SelectValue placeholder="Todos os Projetos Mãe" />
+              <SelectTrigger className="h-8 w-52 text-xs font-medium" aria-label="Filtrar por Projeto">
+                <SelectValue placeholder="Todos os Projetos" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos os Projetos Mãe</SelectItem>
+                <SelectItem value="all">Todos os Projetos</SelectItem>
                 {parentProjects.map((pp) => (
                   <SelectItem key={pp.id} value={pp.code}>{pp.code} · {pp.name}</SelectItem>
                 ))}
