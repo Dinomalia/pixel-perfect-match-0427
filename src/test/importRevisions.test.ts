@@ -101,4 +101,10 @@ describe("importRevisions", () => {
     expect(isSameImportedDocument(makeRow({ sandechCode: "SND-1420-MD-001_A", title: "Título atualizado" }), existing)).toBe(true);
     expect(isSameImportedDocument(makeRow({ sandechCode: "SND-1420-MD-999_A", title: "Título atualizado" }), existing)).toBe(false);
   });
+
+  it("matches exported rows without document-code columns to the existing project and title", () => {
+    const existing = { projectCode: "PRJ-1420", sandechCode: "SND-1420-MD-001", title: "Memorial Descritivo" };
+    expect(isSameImportedDocument(makeRow({ inferredProjectCode: "PRJ-1420" }), existing)).toBe(true);
+    expect(isSameImportedDocument(makeRow({ inferredProjectCode: "PRJ-1502" }), existing)).toBe(false);
+  });
 });

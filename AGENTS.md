@@ -12,6 +12,8 @@
 - Keep stored document revisions canonical and project the selected revision through a separate active-ID map; selection must never rewrite revision payloads.
 - Route all revision edits through the task provider's revision-aware update helpers so historical edits cannot overwrite the latest version.
 - Share description/checklist spreadsheet mapping across import formats; persist Task.notes and checklist items with `done` in planner_state.data so no separate task-column mapping drops them.
+- Use the same document identity matcher for import previews and batch updates, preferring Planner IDs and revision-independent document codes; this keeps reimports attached to existing cards.
+- Split exported project labels only at spaced delimiters and recover embedded checklist blocks through the shared field mapper; this preserves project codes and keeps checklist text out of descriptions.
 - Checklist editing in the document form uses draft updates until Save, preventing independent saves from being overwritten by stale form data.
 
 - Persist comments, mention notifications and planned emissions exclusively through the shared task provider; their separate relational tables do not exist, so duplicate remote writes and subscriptions fail.

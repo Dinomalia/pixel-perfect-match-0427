@@ -28,19 +28,15 @@ export function readImportedDocumentFields(headers: string[], cells: string[]): 
   const raw = get("Itens da lista de verificação", "Checklist", "Lista de verificação", "Checklist Items");
   const count = (get("Itens concluídos da lista de verificação", "Completed Checklist Items") || embeddedCount).match(/^(\d+)\s*\/\s*(\d+)$/);
   const done = Boolean(count && Number(count[1]) > 0 && Number(count[1]) === Number(count[2]));
-  const seen = new Set<string>();
-  const checklist = [raw, ...embeddedItems]
-    .filter(Boolean)
-    .join(";")
-    .split(";")
-    .map((text) => text.trim())
-    .filter((text) => {
-      if (!text) return false;
-      const key = normalizeImportHeader(text);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
+  const texts = raw.split(";").map((text) => text.trim()).filter(Boolean);
+  const seen = new Set(texts.map(normalizeImportHeader));
+  for (const text of embeddedItems.join(";").split(";").map((item) => item.trim()).filter(Boolean)) {
+    const key = normalizeImportHeader(text);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    texts.push(text);
+  }
+  const checklist = texts
     .map((text) => ({ id: crypto.randomUUID(), text, done }));
 
   return { notes: rawNotes ? cleanedNotes : undefined, checklist };

@@ -93,6 +93,10 @@ export function isSameImportedDocument(
     if (incomingCode === existingCode) return true;
   }
 
+  const projectCode = (row.inferredProjectCode || fallbackProjectCode).trim().toUpperCase();
+  if (projectCode === task.projectCode.trim().toUpperCase() &&
+      normalizeTextKey(extractRevisionFromText(row.title).base) === normalizeTextKey(extractRevisionFromText(task.title).base)) return true;
+
   return getDocumentBaseKey(row, fallbackProjectCode) === getDocumentBaseKey({
     inferredProjectCode: task.projectCode,
     sandechCode: task.sandechCode,

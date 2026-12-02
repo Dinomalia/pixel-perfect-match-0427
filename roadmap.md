@@ -1,7 +1,7 @@
 # Revision fixes
-- [ ] Move embedded Planner checklist text into checklist items and remove it from imported descriptions.
-- [ ] Match reimported documents to existing cards, preserving hyphenated project codes, so repeated imports update without duplicating.
-- [ ] Add regression tests and verify a repeated import in the app.
+- [x] Move embedded Planner checklist text into checklist items and remove it from imported descriptions.
+- [x] Match reimported documents to existing cards, preserving hyphenated project codes, so repeated imports update without duplicating.
+- [x] Add regression tests and verify a repeated import in the app.
 - [x] Correct spreadsheet description/checklist mapping in both formats, preview totals and edit dialog display.
 - [x] Verify batch persistence, regression tests and import/read-back in the app.
 - [x] Separate active revision selection from stored revision data and preserve revision-specific edits.

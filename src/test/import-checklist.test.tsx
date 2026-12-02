@@ -55,6 +55,10 @@ describe("Imported descriptions and checklists", () => {
     expect(readImportedDocumentFields(["Observações"], ["Checklist (0/1): Atender comentários"]).notes).toBe("");
   });
 
+  it("preserves repeated entries in the dedicated checklist column", () => {
+    expect(readImportedDocumentFields(["Itens da lista de verificação"], ["Conferir tags;Conferir tags"]).checklist.map((item) => item.text)).toEqual(["Conferir tags", "Conferir tags"]);
+  });
+
   it.each(["1/1", "9/9"])("marks all imported items complete only for %s", (count) => {
     expect(readImportedDocumentFields(["Checklist", "Itens concluídos da lista de verificação"], ["Tags;Desenho", count]).checklist.map((item) => item.done)).toEqual([true, true]);
   });
