@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { extractRevisionFromText } from "@/lib/importRevisions";
+import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { useTasks, type Task } from "@/lib/tasks";
 import type { PlannedEmission } from "@/lib/plannedEmissions";
 
@@ -48,10 +48,6 @@ function saveStorage(key: string, value: unknown): void {
   } catch {
     /* ignore */
   }
-}
-
-function normCode(s: string): string {
-  return extractRevisionFromText(s).base.trim().toUpperCase();
 }
 
 function LinkCardPopover({
@@ -181,17 +177,8 @@ export function EmissionsView({
 
   const taskLookup = useMemo(() => {
     const byId = new Map<string, Task>();
-    const exact = new Map<string, Task>();
-    const base = new Map<string, Task>();
-    for (const t of tasks) {
-      if (t.deletedAt) continue;
-      byId.set(t.id, t);
-      if (!t.sandechCode) continue;
-      exact.set(t.sandechCode.trim().toUpperCase(), t);
-      const b = normCode(t.sandechCode);
-      if (b && !base.has(b)) base.set(b, t);
-    }
-    return { byId, exact, base };
+    for (const t of tasks) if (!t.deletedAt) byId.set(t.id, t);
+    return { byId, codes: buildEmissionCardIndex(tasks) };
   }, [tasks]);
 
   const getLinkedTask = (e: PlannedEmission): { task: Task | undefined; isManual: boolean } => {
@@ -201,8 +188,7 @@ export function EmissionsView({
       const manualTask = taskLookup.byId.get(manualId);
       if (manualTask) return { task: manualTask, isManual: true };
     }
-    const upper = e.sandech_code.trim().toUpperCase();
-    const autoTask = taskLookup.exact.get(upper) ?? taskLookup.base.get(normCode(e.sandech_code));
+    const autoTask = findCardForEmission(taskLookup.codes, e.sandech_code);
     return { task: autoTask, isManual: false };
   };
 

@@ -1,4 +1,5 @@
 # Revision fixes
+- [x] Recognize weekly GED documents in Kanban cards by the code in titles/folders, list every spreadsheet row in the import preview and keep rows without a SANDECH number.
 - [x] Retain weekly GED documents even when week and both dates are blank.
 - [x] Default weekly emissions to the current Monday–Friday week, with a selectable week applied to the whole import.
 - [x] Verify the uploaded four-document workbook, week switching, persistence and cleanup in the app.

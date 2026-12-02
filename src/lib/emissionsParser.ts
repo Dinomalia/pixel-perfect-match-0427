@@ -169,9 +169,9 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
   for (let r = headerIndex + 1; r < matrix.length; r++) {
     const row = matrix[r] ?? [];
     const cellStr = (idx: number) => (idx >= 0 ? String(row[idx] ?? "").trim() : "");
-    const sandechCode = cellStr(cSandech);
     const title = cellStr(cTitle);
-    if (!sandechCode && !title) continue;
+    // A document still without a SANDECH number is kept, identified by its GRD or title.
+    const sandechCode = cellStr(cSandech) || cellStr(cGrd) || title;
     if (!sandechCode) continue;
 
     const forecastDate = cForecastDate >= 0 ? parseEmissionDate(row[cForecastDate]) : "";

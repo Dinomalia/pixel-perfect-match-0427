@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { PRIORITIES, daysUntil, fmtDate, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
-import { extractRevisionFromText } from "@/lib/importRevisions";
+import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
@@ -138,14 +138,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       }
     }
     const myById = new Map(mine.map((t) => [t.id, t]));
-    const myExact = new Map<string, Task>();
-    const myBase = new Map<string, Task>();
-    for (const t of mine) {
-      if (!t.sandechCode) continue;
-      myExact.set(t.sandechCode.trim().toUpperCase(), t);
-      const b = extractRevisionFromText(t.sandechCode).base.trim().toUpperCase();
-      if (b && !myBase.has(b)) myBase.set(b, t);
-    }
+    const myCodes = buildEmissionCardIndex(mine);
 
     const matched: Array<{ emission: PlannedEmission; task: Task }> = [];
     const ids = new Set<string>();
@@ -153,9 +146,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       if (e.week_number !== maxWeek) continue;
       const key = `${e.sandech_code.toUpperCase()}::${e.week_number}`;
       const manualTask = manualMap[key] ? myById.get(manualMap[key]!) : undefined;
-      const autoTask =
-        myExact.get(e.sandech_code.trim().toUpperCase()) ??
-        myBase.get(extractRevisionFromText(e.sandech_code).base.trim().toUpperCase());
+      const autoTask = findCardForEmission(myCodes, e.sandech_code);
       const task = manualTask ?? autoTask;
       if (task) {
         matched.push({ emission: e, task });

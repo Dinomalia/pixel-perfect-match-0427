@@ -80,6 +80,19 @@ describe("emissionsParser", () => {
     });
   });
 
+  it("keeps a listed document whose SANDECH number is still blank", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ["Nº SANDECH", "Título", "Data Previsão", "Nº Semana"],
+      ["MD-001_A", "Memorial", "03/12/2026", 48],
+      ["", "Lista de materiais sem número", "04/12/2026", 48],
+      ["", "", "", ""],
+    ]), "Emissões");
+    const result = parseEmissionsWorkbook(wb);
+    expect(result.items).toHaveLength(2);
+    expect(result.items[1]).toMatchObject({ sandech_code: "Lista de materiais sem número", title: "Lista de materiais sem número" });
+  });
+
   it("parses DD/MM/YYYY and Excel serial dates without -1 day timezone shift", () => {
     expect(parseEmissionDate("01/12/2026")).toBe("2026-12-01");
     expect(parseEmissionDate("5/3/2026")).toBe("2026-03-05");

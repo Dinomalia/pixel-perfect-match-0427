@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { assignEmissionWeek, getEmissionWeek, getEmissionWeekFromDateKey, parseEmissionsWorkbook, type ParsedEmissionsResult } from "@/lib/emissionsParser";
 import type { PlannedEmission, PlannedEmissionInput } from "@/lib/plannedEmissions";
+import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
+import { useTasks } from "@/lib/tasks";
 
 export function ImportEmissionsDialog({
   open,
@@ -26,6 +28,8 @@ export function ImportEmissionsDialog({
   const [parsed, setParsed] = useState<ParsedEmissionsResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [weekStartDate, setWeekStartDate] = useState(() => getEmissionWeek().startDate);
+  const { tasks } = useTasks();
+  const cardIndex = useMemo(() => buildEmissionCardIndex(tasks), [tasks]);
 
   useEffect(() => {
     if (open) setWeekStartDate(getEmissionWeek().startDate);
@@ -43,9 +47,11 @@ export function ImportEmissionsDialog({
   );
 
   const summary = useMemo(() => {
-    if (!parsed) return { total: 0, toInsert: 0, toUpdate: 0 };
+    if (!parsed) return { total: 0, toInsert: 0, toUpdate: 0, withCard: 0 };
     let toUpdate = 0;
+    let withCard = 0;
     for (const item of importItems) {
+      if (findCardForEmission(cardIndex, item.sandech_code)) withCard++;
       if (existingKeys.has(`${item.sandech_code.toUpperCase()}::${item.week_number}`)) {
         toUpdate++;
       }
@@ -54,8 +60,9 @@ export function ImportEmissionsDialog({
       total: importItems.length,
       toInsert: importItems.length - toUpdate,
       toUpdate,
+      withCard,
     };
-  }, [parsed, importItems, existingKeys]);
+  }, [parsed, importItems, existingKeys, cardIndex]);
 
   const handleFile = async (file: File) => {
     try {
@@ -97,7 +104,7 @@ export function ImportEmissionsDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5 text-primary" />
@@ -183,6 +190,10 @@ export function ImportEmissionsDialog({
                 </div>
               </div>
 
+              <p className="text-xs text-muted-foreground">
+                Todas as {summary.total} linhas de documentos da planilha serão importadas · {summary.withCard} reconhecida(s) em cards do Kanban.
+              </p>
+
               <div className="max-h-64 overflow-auto rounded-lg border border-border">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-muted/95 font-semibold">
@@ -193,10 +204,11 @@ export function ImportEmissionsDialog({
                       <th className="p-2">Projeto</th>
                       <th className="p-2">Previsão</th>
                       <th className="p-2">Situação</th>
+                      <th className="p-2">Card no Kanban</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {importItems.slice(0, 50).map((item) => (
+                    {importItems.map((item) => (
                       <tr key={`${item.sandech_code}::${item.week_number}`} className="hover:bg-muted/30">
                         <td className="p-2 font-mono font-semibold">S{item.week_number}</td>
                         <td className="p-2 font-mono text-[11px]">{item.sandech_code}</td>
@@ -204,15 +216,20 @@ export function ImportEmissionsDialog({
                         <td className="p-2 text-muted-foreground">{item.project_name}</td>
                          <td className="p-2 font-mono">{item.forecast_date ? item.forecast_date.split("-").reverse().join("/") : "Sem previsão"}</td>
                         <td className="p-2">{item.emission_status}</td>
+                        <td className="max-w-[180px] p-2">
+                          {(() => {
+                            const card = findCardForEmission(cardIndex, item.sandech_code);
+                            return card ? (
+                              <span className="block truncate text-emerald-700 dark:text-emerald-300" title={card.title}>✓ {card.title}</span>
+                            ) : (
+                              <span className="text-muted-foreground">Sem card</span>
+                            );
+                          })()}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {parsed.items.length > 50 && (
-                  <p className="border-t border-border bg-muted/30 p-2 text-center text-[11px] text-muted-foreground">
-                    Exibindo os primeiros 50 de {importItems.length} documentos.
-                  </p>
-                )}
               </div>
             </>
           )}
