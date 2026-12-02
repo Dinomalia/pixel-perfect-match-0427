@@ -1,8 +1,36 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { parseEmissionDate, parseEmissionsWorkbook } from "@/lib/emissionsParser";
+import { assignEmissionWeek, getEmissionWeek, getEmissionWeekFromDateKey, parseEmissionDate, parseEmissionsWorkbook } from "@/lib/emissionsParser";
 
 describe("emissionsParser", () => {
+  it("defaults to the current Monday–Friday week and allows another week to be selected", () => {
+    expect(getEmissionWeek(new Date("2026-12-02T12:00:00"))).toEqual({
+      weekNumber: 49,
+      startDate: "2026-11-30",
+      endDate: "2026-12-04",
+    });
+    expect(getEmissionWeekFromDateKey("2026-12-09")).toEqual({
+      weekNumber: 50,
+      startDate: "2026-12-07",
+      endDate: "2026-12-11",
+    });
+  });
+
+  it("keeps an identified document even when its week and both dates are blank", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ["Nº SANDECH", "Título", "Data Previsão", "Data Emissão", "Nº Semana"],
+      ["MD-SEM-PERIODO_A", "Documento ainda sem período", "", "", ""],
+    ]), "Emissões");
+    const result = parseEmissionsWorkbook(wb);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      sandech_code: "MD-SEM-PERIODO_A",
+      forecast_date: "",
+      emission_date: null,
+      week_number: getEmissionWeek().weekNumber,
+    });
+  });
   it("keeps all four weekly documents, including the GED emission without a forecast", () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
@@ -15,6 +43,7 @@ describe("emissionsParser", () => {
     const result = parseEmissionsWorkbook(wb);
     expect(result.items).toHaveLength(4);
     expect(result.weeks).toEqual([48]);
+    expect(assignEmissionWeek(result.items, 49).map((item) => item.week_number)).toEqual([49, 49, 49, 49]);
     expect(result.items[0]).toMatchObject({
       sandech_code: "FE-BRK-22.140-349-0009_A",
       forecast_date: "",
@@ -43,8 +72,12 @@ describe("emissionsParser", () => {
       ["FE-002_A", "Sem período", "", ""],
     ]), "Emissões");
     const result = parseEmissionsWorkbook(wb);
-    expect(result.items).toHaveLength(1);
+    expect(result.items).toHaveLength(2);
     expect(result.items[0]).toMatchObject({ forecast_date: "", week_number: 49 });
+    expect(result.items[1]).toMatchObject({
+      sandech_code: "FE-002_A",
+      week_number: getEmissionWeek().weekNumber,
+    });
   });
 
   it("parses DD/MM/YYYY and Excel serial dates without -1 day timezone shift", () => {

@@ -1,4 +1,7 @@
 # Revision fixes
+- [x] Retain weekly GED documents even when week and both dates are blank.
+- [x] Default weekly emissions to the current Monday–Friday week, with a selectable week applied to the whole import.
+- [x] Verify the uploaded four-document workbook, week switching, persistence and cleanup in the app.
 - [x] Fix weekly GED import dropping documents without a forecast and verify the uploaded workbook in Cronograma.
 - [x] Remove collaborator deletion from Kanban headers and verify card deletion from the details window.
 - [x] Move embedded Planner checklist text into checklist items and remove it from imported descriptions.

@@ -49,6 +49,38 @@ function isoWeekNumber(isoDate: string): number {
   return Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
 
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+export interface EmissionWeek {
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+}
+
+/** Returns the Monday–Friday period and ISO week containing the supplied date. */
+export function getEmissionWeek(date = new Date()): EmissionWeek {
+  const monday = new Date(date);
+  monday.setHours(12, 0, 0, 0);
+  const weekday = monday.getDay() || 7;
+  monday.setDate(monday.getDate() - weekday + 1);
+  const friday = new Date(monday);
+  friday.setDate(monday.getDate() + 4);
+  const startDate = localDateKey(monday);
+  return { weekNumber: isoWeekNumber(startDate), startDate, endDate: localDateKey(friday) };
+}
+
+export function getEmissionWeekFromDateKey(value: string): EmissionWeek | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? null : getEmissionWeek(date);
+}
+
+export function assignEmissionWeek(items: PlannedEmissionInput[], weekNumber: number): PlannedEmissionInput[] {
+  return items.map((item) => ({ ...item, week_number: weekNumber }));
+}
+
 function findHeaderRowIndex(rows: unknown[][]): { headerIndex: number; headers: string[] } | null {
   const limit = Math.min(12, rows.length);
   for (let i = 0; i < limit; i++) {
@@ -146,9 +178,13 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
     const emissionDateRaw = cEmissionDate >= 0 ? parseEmissionDate(row[cEmissionDate]) : "";
     const weekRaw = cWeek >= 0 ? Number(String(row[cWeek] ?? "").replace(/[^\d]/g, "")) : 0;
     const hasWeek = Number.isFinite(weekRaw) && weekRaw > 0;
-    // GED includes unplanned emissions: retain the blank forecast instead of inventing a deadline.
-    if (!hasWeek && !forecastDate && !emissionDateRaw) continue;
-    const weekNumber = hasWeek ? Math.trunc(weekRaw) : isoWeekNumber(forecastDate || emissionDateRaw);
+    // Keep every identified GED document. The import dialog supplies the chosen week,
+    // so missing dates or a missing source week must never make a document disappear.
+    const weekNumber = hasWeek
+      ? Math.trunc(weekRaw)
+      : forecastDate || emissionDateRaw
+        ? isoWeekNumber(forecastDate || emissionDateRaw)
+        : getEmissionWeek().weekNumber;
 
     let gedLink = cellStr(cGedLink);
     if (cGedLink >= 0) {

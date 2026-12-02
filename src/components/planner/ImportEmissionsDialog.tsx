@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { CheckCircle2, FileSpreadsheet, Loader2, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { parseEmissionsWorkbook, type ParsedEmissionsResult } from "@/lib/emissionsParser";
+import { assignEmissionWeek, getEmissionWeek, getEmissionWeekFromDateKey, parseEmissionsWorkbook, type ParsedEmissionsResult } from "@/lib/emissionsParser";
 import type { PlannedEmission, PlannedEmissionInput } from "@/lib/plannedEmissions";
 
 export function ImportEmissionsDialog({
@@ -25,6 +25,17 @@ export function ImportEmissionsDialog({
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ParsedEmissionsResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const [weekStartDate, setWeekStartDate] = useState(() => getEmissionWeek().startDate);
+
+  useEffect(() => {
+    if (open) setWeekStartDate(getEmissionWeek().startDate);
+  }, [open]);
+
+  const selectedWeek = getEmissionWeekFromDateKey(weekStartDate) ?? getEmissionWeek();
+  const importItems = useMemo(
+    () => assignEmissionWeek(parsed?.items ?? [], selectedWeek.weekNumber),
+    [parsed, selectedWeek.weekNumber],
+  );
 
   const existingKeys = useMemo(
     () => new Set(existingEmissions.map((e) => `${e.sandech_code.toUpperCase()}::${e.week_number}`)),
@@ -34,17 +45,17 @@ export function ImportEmissionsDialog({
   const summary = useMemo(() => {
     if (!parsed) return { total: 0, toInsert: 0, toUpdate: 0 };
     let toUpdate = 0;
-    for (const item of parsed.items) {
+    for (const item of importItems) {
       if (existingKeys.has(`${item.sandech_code.toUpperCase()}::${item.week_number}`)) {
         toUpdate++;
       }
     }
     return {
-      total: parsed.items.length,
-      toInsert: parsed.items.length - toUpdate,
+      total: importItems.length,
+      toInsert: importItems.length - toUpdate,
       toUpdate,
     };
-  }, [parsed, existingKeys]);
+  }, [parsed, importItems, existingKeys]);
 
   const handleFile = async (file: File) => {
     try {
@@ -66,11 +77,11 @@ export function ImportEmissionsDialog({
   };
 
   const handleConfirm = async () => {
-    if (!parsed || parsed.items.length === 0 || saving) return;
+    if (!parsed || importItems.length === 0 || saving) return;
     setSaving(true);
     try {
-      await onImport(parsed.items);
-      onImportedWeeks?.(parsed.weeks);
+      await onImport(importItems);
+      onImportedWeeks?.([selectedWeek.weekNumber]);
       toast.success(
         `Emissões importadas: ${summary.toInsert} novo(s) e ${summary.toUpdate} atualizado(s)!`,
       );
@@ -98,6 +109,30 @@ export function ImportEmissionsDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-muted/30 p-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="emissions-week-start">Início da semana (segunda-feira)</Label>
+              <Input
+                id="emissions-week-start"
+                type="date"
+                value={weekStartDate}
+                onChange={(e) => {
+                  const next = getEmissionWeekFromDateKey(e.target.value);
+                  if (next) setWeekStartDate(next.startDate);
+                }}
+                className="w-44"
+              />
+            </div>
+            <div className="min-w-56 flex-1 pb-0.5">
+              <p className="text-sm font-semibold">
+                Semana {selectedWeek.weekNumber} · {selectedWeek.startDate.split("-").reverse().join("/")} a {selectedWeek.endDate.split("-").reverse().join("/")}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Segunda a sexta. A semana escolhida será aplicada a todos os documentos importados.
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-4">
             <Label htmlFor="emissions-xlsx" className="cursor-pointer">
               <span className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
@@ -131,10 +166,8 @@ export function ImportEmissionsDialog({
                   <p className="mt-1 text-xl font-bold">{summary.total}</p>
                 </div>
                 <div className="rounded-lg border border-border bg-card p-3">
-                  <p className="text-xs text-muted-foreground">Semana(s) detectada(s)</p>
-                  <p className="mt-1 text-xl font-bold">
-                    {parsed.weeks.map((w) => `S${w}`).join(", ")}
-                  </p>
+                  <p className="text-xs text-muted-foreground">Semana selecionada</p>
+                  <p className="mt-1 text-xl font-bold">S{selectedWeek.weekNumber}</p>
                 </div>
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
                   <p className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
@@ -163,7 +196,7 @@ export function ImportEmissionsDialog({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {parsed.items.slice(0, 50).map((item) => (
+                    {importItems.slice(0, 50).map((item) => (
                       <tr key={`${item.sandech_code}::${item.week_number}`} className="hover:bg-muted/30">
                         <td className="p-2 font-mono font-semibold">S{item.week_number}</td>
                         <td className="p-2 font-mono text-[11px]">{item.sandech_code}</td>
@@ -177,7 +210,7 @@ export function ImportEmissionsDialog({
                 </table>
                 {parsed.items.length > 50 && (
                   <p className="border-t border-border bg-muted/30 p-2 text-center text-[11px] text-muted-foreground">
-                    Exibindo os primeiros 50 de {parsed.items.length} documentos.
+                    Exibindo os primeiros 50 de {importItems.length} documentos.
                   </p>
                 )}
               </div>
