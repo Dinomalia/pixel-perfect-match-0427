@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, Calendar, CheckCircle2, FolderKanban, ListTodo } from "lucide-react";
+import { AlertTriangle, Calendar, CheckCircle2, ChevronDown, ChevronRight, FolderKanban, ListTodo } from "lucide-react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -71,6 +71,7 @@ export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
   const [period, setPeriod] = useState<PeriodFilter>("total");
   const [parentFilter, setParentFilter] = useState<string>("all");
   const [reworkMonth, setReworkMonth] = useState<string>("all");
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<Task | null>(null);
 
   const periodDocs = useMemo(() => {
@@ -256,20 +257,35 @@ export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
             <p className="text-sm text-muted-foreground">Nenhum documento em andamento no período.</p>
           ) : (
             <div className="max-h-[420px] space-y-4 overflow-y-auto pr-1">
-              {ongoingByProject.map((p) => (
+              {ongoingByProject.map((p) => {
+                const isCollapsed = Boolean(collapsedProjects[p.code]);
+                return (
                 <div key={p.code} className="rounded-lg border border-border bg-muted/20 p-3">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        <span className="font-mono text-xs text-primary">{p.code}</span> · {p.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{p.company}</p>
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedProjects((prev) => ({ ...prev, [p.code]: !isCollapsed }))}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full items-center justify-between gap-2 text-left transition hover:opacity-80"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {isCollapsed ? (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">
+                          <span className="font-mono text-xs text-primary">{p.code}</span> · {p.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{p.company}</p>
+                      </div>
                     </div>
                     <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                       {p.docs.length} ativo{p.docs.length > 1 ? "s" : ""}
                     </span>
-                  </div>
-                  <ul className="divide-y divide-border/70">
+                  </button>
+                  {!isCollapsed && (
+                  <ul className="mt-2 divide-y divide-border/70 border-t border-border/50 pt-1">
                     {p.docs.map((doc) => (
                       <li key={doc.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
                         <div className="min-w-0 flex-1">
@@ -287,8 +303,10 @@ export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
                       </li>
                     ))}
                   </ul>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Panel>
