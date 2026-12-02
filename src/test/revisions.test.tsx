@@ -15,6 +15,19 @@ const document: Task = {
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("Revision integrity", () => {
+  it("deleting a card moves all its revisions to trash without deleting collaborators and undo restores it", () => {
+    const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
+    const before = result.current.tasks.find((task) => task.id === "t2");
+    const people = structuredClone(result.current.people);
+    expect(before?.history?.map((revision) => revision.rev)).toEqual(["0", "A"]);
+    act(() => result.current.deleteTask("t2"));
+    expect(result.current.tasks.some((task) => task.id === "t2")).toBe(false);
+    expect(result.current.trash).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "card", id: "t2", rev: "B" })]));
+    expect(result.current.people).toEqual(people);
+    act(() => result.current.undo());
+    expect(result.current.tasks.find((task) => task.id === "t2")).toEqual(before);
+  });
+
   it("switches 0, A and B without altering any stored payload or archival date", () => {
     const before = structuredClone(document);
     for (const rev of ["0", "A", "B", "0", "B", "A"]) {

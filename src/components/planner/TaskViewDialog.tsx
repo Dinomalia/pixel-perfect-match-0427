@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Tag, Users, Briefcase, X } from "lucide-react";
+import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Tag, Trash2, Users, Briefcase, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
 import { copyPath, DocTypeBadge, FolderCopy, GedeLink, StatusBadge } from "./Shared";
 import { TaskChatPanel } from "./TaskChatPanel";
+import { toastDeleted } from "./Trash";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Tag; label: string; children: React.ReactNode }) {
   return (
@@ -46,7 +47,7 @@ function CopyableCode({ value, label }: { value?: string | undefined; label: str
 }
 
 export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen, currentPersonId }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void; initialChatOpen?: boolean; currentPersonId?: string }) {
-  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, subtagColors, setSubtagColor, addSubtag, toggleTaskSubtag, toggleCompleteTask, upsertTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { companyOf, projects, tasks, phaseOf, stages, availableSubtags, subtagColors, setSubtagColor, addSubtag, toggleTaskSubtag, toggleCompleteTask, upsertTask, deleteTask, undo, activeTimer, startTimer, stopTimer } = useTasks();
   const commentCounts = useTaskCommentCounts();
   const [newTag, setNewTag] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
@@ -138,6 +139,20 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                   <span>Retrabalho</span>
                 </Button>
                 <Button size="sm" variant="outline" className="h-8" onClick={() => { onClose(); onEdit(task); }}><Pencil className="h-3.5 w-3.5" />Editar</Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => {
+                    if (!window.confirm(`Mover o card "${task.title}" e todas as suas revisões para a Lixeira?`)) return;
+                    deleteTask(task.id);
+                    onClose();
+                    toastDeleted("Card movido para a Lixeira", undo);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />Excluir card
+                </Button>
                 <Button
                   type="button"
                   size="sm"

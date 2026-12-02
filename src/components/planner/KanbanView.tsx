@@ -16,7 +16,7 @@ type Col = { key: string; title: string; sub?: string | undefined; dot?: string 
 const UNASSIGNED = "__unassigned__";
 
 export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onEdit, onNew }: { groupBy: GroupBy; me?: string; hideRevisionLayers?: boolean; showCompleted?: boolean; onEdit: (t: Task) => void; onNew: (s: Status) => void }) {
-  const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, subtagColors, swapRevision, deleteRevision, deletePerson, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
+  const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, subtagColors, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const isCardDone = (t: Task) => t.isLatestCompleted ?? Boolean(t.completedAt);
   const visibleTasks = showCompleted ? filtered : filtered.filter((t) => !isCardDone(t));
   const sortActiveFirst = (list: Task[]) => [...list].sort((a, b) => Number(isCardDone(a)) - Number(isCardDone(b)));
@@ -80,23 +80,6 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               <span className="rounded-full bg-card px-2 text-xs text-muted-foreground">{c.items.length}</span>
             </div>
             {groupBy === "status" && <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => onNew(c.key as Status)} aria-label={`Novo documento em ${c.title}`}><Plus className="h-4 w-4" /></Button>}
-            {groupBy === "person" && c.key !== UNASSIGNED && people.length > 1 && (
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                title={`Excluir colaborador ${c.title}`}
-                aria-label={`Excluir colaborador ${c.title}`}
-                onClick={() => {
-                  if (window.confirm(`Deseja excluir o colaborador "${c.title}"? Os cards dele irão para Desalocado.`)) {
-                    deletePerson(c.key);
-                    toast.success(`${c.title} removido(a)`);
-                  }
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            )}
           </header>
           <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
             {c.items.map((t) => {
