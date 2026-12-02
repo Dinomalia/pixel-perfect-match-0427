@@ -650,19 +650,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 <TabsList><TabsTrigger value="person">Colaborador</TabsTrigger><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="project">Projeto</TabsTrigger></TabsList>
               </Tabs>
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <Button
-                  variant={hideRevisions ? "secondary" : "outline"}
-                  size="sm"
-                  onClick={() => {
-                    setHideRevisions((prev) => {
-                      const next = !prev;
-                      try { localStorage.setItem("projecthub-hide-revisions", next ? "1" : "0"); } catch { }
-                      return next;
-                    });
-                  }}
-                >
-                  <Layers className="mr-1.5 h-4 w-4" />{hideRevisions ? "Mostrar revisões" : "Ocultar revisões"}
-                </Button>
                 <Button variant={showCompleted ? "default" : "outline"} size="sm" onClick={() => setShowCompleted((v) => !v)}>
                   <CheckCircle2 className={cn("mr-1.5 h-4 w-4", !showCompleted && "text-emerald-600")} />
                   {showCompleted ? `Ocultar concluídos (${completedCount})` : `Concluídos (${completedCount})`}
@@ -681,21 +668,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
                   }}
                 >
                   Limpar duplicados
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  title="Mover todos os cards do Kanban para a Lixeira"
-                  onClick={() => {
-                    if (tasks.length === 0) { toast.info("O Kanban já está vazio"); return; }
-                    if (window.confirm(`Deseja mover todos os ${tasks.length} card(s) do Kanban para a Lixeira?`)) {
-                      clearKanban();
-                      toast.success("Kanban limpo! Cards movidos para a Lixeira.");
-                    }
-                  }}
-                >
-                  <Trash2 className="mr-1.5 h-4 w-4" />Limpar Kanban
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setStagesOpen(true)}>
                   <SlidersHorizontal className="mr-1.5 h-4 w-4" />Etapas

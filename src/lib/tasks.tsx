@@ -25,13 +25,24 @@ const CORE_STAGE_ORDER = new Map<string, number>([
   ["aprovado", 4],
 ]);
 
+const DISALLOWED_STAGES = new Set([
+  "hold",
+  "retrabalho",
+  "concluída",
+  "concluida",
+  "concluído",
+  "concluido",
+  "em andamento",
+  "não iniciado",
+  "nao iniciado",
+  "não iniciada",
+  "nao iniciada",
+]);
+
 function normalizeStages(list: Stage[]): Stage[] {
-  const withoutHoldOrRework = list.filter((s) => {
-    const n = s.name.trim().toLowerCase();
-    return n !== "hold" && n !== "retrabalho";
-  });
-  if (withoutHoldOrRework.length === 0) return DEFAULT_STAGES;
-  return [...withoutHoldOrRework]
+  const withoutDisallowed = list.filter((s) => !DISALLOWED_STAGES.has(s.name.trim().toLowerCase()));
+  if (withoutDisallowed.length === 0) return DEFAULT_STAGES;
+  return [...withoutDisallowed]
     .sort((a, b) => {
       const oa = CORE_STAGE_ORDER.get(a.name.trim().toLowerCase());
       const ob = CORE_STAGE_ORDER.get(b.name.trim().toLowerCase());
