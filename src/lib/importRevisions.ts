@@ -80,6 +80,27 @@ export function getDocumentBaseKey(
   return `${proj}::title::${normalizeTextKey(base)}`;
 }
 
+export function isSameImportedDocument(
+  row: Pick<ImportRowLike, "plannerTaskId" | "inferredProjectCode" | "sandechCode" | "clientCode" | "title">,
+  task: { plannerTaskId?: string | undefined; projectCode: string; sandechCode?: string | undefined; clientCode?: string | undefined; title: string },
+  fallbackProjectCode = "",
+): boolean {
+  if (row.plannerTaskId?.trim() && row.plannerTaskId.trim() === task.plannerTaskId?.trim()) return true;
+
+  if (row.sandechCode?.trim() && task.sandechCode?.trim()) {
+    const incomingCode = normalizeTextKey(extractRevisionFromText(row.sandechCode).base);
+    const existingCode = normalizeTextKey(extractRevisionFromText(task.sandechCode).base);
+    if (incomingCode === existingCode) return true;
+  }
+
+  return getDocumentBaseKey(row, fallbackProjectCode) === getDocumentBaseKey({
+    inferredProjectCode: task.projectCode,
+    sandechCode: task.sandechCode,
+    clientCode: task.clientCode,
+    title: task.title,
+  }, fallbackProjectCode);
+}
+
 /**
  * Compares two engineering revision identifiers.
  * Returns < 0 if `a` is older than `b`, > 0 if `a` is newer than `b`, 0 if equal.

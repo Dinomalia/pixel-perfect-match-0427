@@ -3,6 +3,7 @@ import {
   compareRevisions,
   extractRevisionFromText,
   groupImportRowsByRevision,
+  isSameImportedDocument,
   type ImportRowLike,
 } from "@/lib/importRevisions";
 
@@ -87,5 +88,17 @@ describe("importRevisions", () => {
     expect(groupedDoc!.olderRevisions.map((o) => o.rev)).toEqual(["0", "A"]);
     expect(groupedDoc!.olderRevisions[0]!.row.gedeUrl).toBe("https://ged/rev0");
     expect(groupedDoc!.olderRevisions[1]!.row.folderPath).toBe("\\\\srv\\revA");
+  });
+
+  it("recognizes the same document by Planner ID or revision-independent SANDECH code", () => {
+    const existing = {
+      plannerTaskId: "planner-123",
+      projectCode: "PRJ-1420",
+      sandechCode: "SND-1420-MD-001_0",
+      title: "Título antigo",
+    };
+    expect(isSameImportedDocument(makeRow({ plannerTaskId: "planner-123", title: "Outro título" }), existing)).toBe(true);
+    expect(isSameImportedDocument(makeRow({ sandechCode: "SND-1420-MD-001_A", title: "Título atualizado" }), existing)).toBe(true);
+    expect(isSameImportedDocument(makeRow({ sandechCode: "SND-1420-MD-999_A", title: "Título atualizado" }), existing)).toBe(false);
   });
 });

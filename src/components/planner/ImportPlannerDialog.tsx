@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasks, type ChecklistItem, type Priority, type RevisionSnapshot, type Task } from "@/lib/tasks";
-import { getDocumentBaseKey, groupImportRowsByRevision, toRevisionSnapshot } from "@/lib/importRevisions";
+import { groupImportRowsByRevision, isSameImportedDocument, toRevisionSnapshot } from "@/lib/importRevisions";
 import { readImportedDocumentFields } from "@/lib/importChecklist";
+import { parseImportedProject } from "@/lib/importProject";
 
 interface ParsedRow {
   rowKey: string;
@@ -316,9 +317,9 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const sandechCode = get(cells, "Código SANDECH", "Codigo SANDECH") || undefined;
         const clientCode = get(cells, "Código Cliente", "Codigo Cliente") || undefined;
 
-        const projParts = projetoRaw.split(/\s*[·—-]\s*/);
-        const inferredProjectCode = (projParts[0] || projetoRaw || "").trim().toUpperCase() || undefined;
-        const inferredProjectName = (projParts.slice(1).join(" - ") || projetoRaw || "").trim() || undefined;
+        const parsedProject = parseImportedProject(projetoRaw);
+        const inferredProjectCode = parsedProject.projectCode;
+        const inferredProjectName = parsedProject.projectName;
         const qualityRework = /^(sim|yes|true|1)$/i.test(reworkRaw) ? 1 : Number(reworkRaw) > 0 ? Number(reworkRaw) : undefined;
 
         const mappedStatus = STAGE_LABEL_MAP[norm(statusRaw)] ?? (statusRaw || "Elaboração");
@@ -329,11 +330,12 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const completedAt = isConcluded ? new Date().toISOString() : undefined;
         const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
 
-        const isDuplicate = tasks.some(
-          (t) =>
-            (sandechCode && t.sandechCode === sandechCode && t.title.toLowerCase() === titleRaw.toLowerCase()) ||
-            (inferredProjectCode && t.projectCode === inferredProjectCode && t.title.toLowerCase() === titleRaw.toLowerCase()),
-        );
+        const isDuplicate = tasks.some((t) => isSameImportedDocument({
+          title: titleRaw,
+          inferredProjectCode,
+          sandechCode,
+          clientCode,
+        }, t, inferredProjectCode || targetProjectCode));
 
         parsed.push({
           rowKey: `kanban-${r}-${titleRaw}`,
@@ -399,11 +401,13 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       }
 
       const assigneeNames = assignedRaw.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
-      const isDuplicate = tasks.some(
-        (t) =>
-          (plannerTaskId && t.plannerTaskId === plannerTaskId) ||
-          (extracted.sandechCode && t.sandechCode === extracted.sandechCode && t.title.toLowerCase() === cleanTitle.toLowerCase()),
-      );
+      const isDuplicate = tasks.some((t) => isSameImportedDocument({
+        plannerTaskId,
+        title: cleanTitle,
+        inferredProjectCode: catInfo.projectCode,
+        sandechCode: extracted.sandechCode,
+        clientCode: extracted.clientCode,
+      }, t, catInfo.projectCode || targetProjectCode));
 
       parsed.push({
         rowKey: `${r}-${plannerTaskId ?? cleanTitle}`,
@@ -469,14 +473,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     for (const group of groups) {
       const r = group.latest;
       const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
-      const baseKey = getDocumentBaseKey(r, targetProjectCode);
-      const existing = tasks.find(
-        (t) =>
-          (r.plannerTaskId && t.plannerTaskId === r.plannerTaskId) ||
-          (r.sandechCode && t.sandechCode === r.sandechCode && norm(t.title) === norm(r.title)) ||
-          (t.projectCode.toUpperCase() === resolvedProj && norm(t.title) === norm(r.title)) ||
-          getDocumentBaseKey({ inferredProjectCode: t.projectCode, sandechCode: t.sandechCode, clientCode: t.clientCode, title: t.title }, targetProjectCode) === baseKey,
-      );
+      const existing = tasks.find((t) => isSameImportedDocument(r, t, resolvedProj));
       if (existing && !updateDuplicates) {
         skippedDup++;
         continue;
@@ -609,7 +606,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
             </label>
             <label className="flex items-center gap-2">
               <Checkbox checked={updateDuplicates} onCheckedChange={(c) => setUpdateDuplicates(Boolean(c))} />
-              Atualizar tarefas duplicadas
+              Atualizar cards existentes (sem duplicar)
             </label>
             <label className="flex items-center gap-2">
               <Checkbox checked={createMissingStages} onCheckedChange={(c) => setCreateMissingStages(Boolean(c))} />
@@ -741,7 +738,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                       </td>
                       <td className="p-2">
                         {r.isDuplicate ? (
-                          <span className="inline-flex items-center gap-1 text-amber-600"><AlertCircle className="h-3 w-3" />Duplicada</span>
+                          <span className="inline-flex items-center gap-1 text-amber-600"><AlertCircle className="h-3 w-3" />Será atualizado</span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-3 w-3" />Nova</span>
                         )}

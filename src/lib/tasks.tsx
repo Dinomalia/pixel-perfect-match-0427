@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 import { loadCloudState, saveCloudState, type CloudPlannerPayload } from "./cloudStorage";
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 import type { MentionNotification, TaskComment } from "./taskChat";
+import { isSameImportedDocument } from "./importRevisions";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -820,16 +821,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     upsertManyTasks: (incoming) => setTasks((ts) => {
       const next = [...ts];
-      const normKey = (p: string, t: string) => `${p.trim().toUpperCase()}::${t.trim().toLowerCase()}`;
       for (const item of incoming) {
-        const itemKey = normKey(item.projectCode, item.title);
         const idx = next.findIndex((x) =>
-          !x.deletedAt && (
-            x.id === item.id ||
-            (item.plannerTaskId && x.plannerTaskId === item.plannerTaskId) ||
-            (item.sandechCode && x.sandechCode === item.sandechCode && x.title.trim().toLowerCase() === item.title.trim().toLowerCase()) ||
-            normKey(x.projectCode, x.title) === itemKey
-          ),
+          !x.deletedAt && (x.id === item.id || isSameImportedDocument(item, x, item.projectCode)),
         );
         const existing = next[idx];
         if (existing) next[idx] = updateRevision(existing, { ...existing, ...item, id: existing.id });
