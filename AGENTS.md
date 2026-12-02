@@ -13,3 +13,5 @@
 - Route all revision edits through the task provider's revision-aware update helpers so historical edits cannot overwrite the latest version.
 - Share description/checklist spreadsheet mapping across import formats; persist Task.notes and checklist items with `done` in planner_state.data so no separate task-column mapping drops them.
 - Checklist editing in the document form uses draft updates until Save, preventing independent saves from being overwritten by stale form data.
+
+- Persist comments, mention notifications and planned emissions exclusively through the shared task provider; their separate relational tables do not exist, so duplicate remote writes and subscriptions fail.

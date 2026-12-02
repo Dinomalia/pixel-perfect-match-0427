@@ -9,3 +9,6 @@
 - [ ] Add team Cronograma with weekly navigation, collaborator rows, filters and task details.
 - [ ] Add the selected collaborator's upcoming delivery timeline below personal metrics.
 - [ ] Test date boundaries, alerts and collaborator isolation; verify both views in the browser.
+
+# Cloud compatibility
+- [x] Remove duplicate calls to nonexistent relational tables while preserving password-protected shared cloud persistence.
