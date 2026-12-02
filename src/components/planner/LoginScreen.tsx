@@ -115,7 +115,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             </div>
           </div>
         ) : (
-        <form onSubmit={submit} className="space-y-4 p-6">
+        <form onSubmit={submit} action="javascript:void(0)" className="space-y-4 p-6">
           <div className="space-y-1">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
               <Lock className="h-4 w-4 text-muted-foreground" />

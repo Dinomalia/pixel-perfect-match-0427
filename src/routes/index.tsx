@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, Loader2, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,10 +31,28 @@ const ME_KEY = "projecthub-me-v1";
 
 function IndexPage() {
   const [authed, setAuthed] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   useEffect(() => {
-    if (isAuthenticated()) setAuthed(true);
+    setAuthed(isAuthenticated());
+    setAuthChecked(true);
   }, []);
-  if (!authed) return <LoginScreen onSuccess={() => setAuthed(true)} />;
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      </div>
+    );
+  }
+  if (!authed) {
+    return (
+      <LoginScreen
+        onSuccess={() => {
+          try { sessionStorage.removeItem(ME_KEY); } catch {}
+          setAuthed(true);
+        }}
+      />
+    );
+  }
   return (
     <TasksProvider>
       <TooltipProvider delayDuration={200}>
