@@ -4,11 +4,12 @@ import { ptBR } from "date-fns/locale";
 import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Flame, GripVertical, KanbanSquare, ListTodo, MessageSquare, PauseCircle, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, fmtDate, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { extractRevisionFromText } from "@/lib/importRevisions";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
@@ -75,6 +76,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
   const [detailChatOpen, setDetailChatOpen] = useState(false);
+  const [notifyPopup, setNotifyPopup] = useState<"overdue" | "rework" | "quality" | "hours" | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
   const [checkedEmissions, setCheckedEmissions] = useState<Record<string, string | boolean>>(() => {
@@ -415,59 +417,16 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 {myOverdueDocs.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => toggleKpi("soon")}
+                    onClick={() => setNotifyPopup("overdue")}
                     className="rounded-full bg-destructive/10 px-2.5 py-0.5 font-semibold text-destructive hover:bg-destructive/20"
                   >
                     {myOverdueDocs.length} atrasado(s)
                   </button>
                 )}
-                {unreadMentions.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {unreadMentions.map((n) => {
-                  const target = tasks.find((t) => t.id === n.task_id);
-                  return (
-                    <div
-                      key={n.id}
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void markMentionRead(n.id);
-                          if (target) {
-                            setDetailChatOpen(true);
-                            setDetail(target);
-                          } else {
-                            toast.error("Card não encontrado.");
-                          }
-                        }}
-                        className="flex min-w-0 items-center gap-1.5 text-left hover:underline"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                        <span className="truncate">
-                          <b className="text-blue-700 dark:text-blue-300">{n.sender_name}</b> mencionou você em{" "}
-                          <b>{target?.title ?? "Tarefa"}</b>:{" "}
-                          <span className="text-muted-foreground">&ldquo;{n.message_preview}&rdquo;</span>
-                        </span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">{formatRelativeTime(n.created_at)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Marcar menção como lida"
-                        onClick={() => void markMentionRead(n.id)}
-                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {myReworkDocs.length > 0 && (
+                {myReworkDocs.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => toggleKpi("rework")}
+                    onClick={() => setNotifyPopup("rework")}
                     className="rounded-full bg-status-rework/15 px-2.5 py-0.5 font-semibold text-status-rework hover:bg-status-rework/25"
                   >
                     {myReworkDocs.length} em Retrabalho
@@ -476,16 +435,20 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 {qualityDocs.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => toggleKpi("quality")}
+                    onClick={() => setNotifyPopup("quality")}
                     className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary hover:bg-primary/20"
                   >
                     {qualityDocs.length} em Qualidade
                   </button>
                 )}
                 {!loggedToday && (
-                  <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                  <button
+                    type="button"
+                    onClick={() => setNotifyPopup("hours")}
+                    className="rounded-full bg-amber-500/10 px-2.5 py-0.5 font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                  >
                     Nenhuma hora apontada hoje
-                  </span>
+                  </button>
                 )}
                 {myNewAssignments.length > 0 && (
                   <button
@@ -1166,6 +1129,61 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         initialChatOpen={detailChatOpen}
         currentPersonId={me}
       />
+
+      <Dialog open={notifyPopup !== null} onOpenChange={(o) => { if (!o) setNotifyPopup(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-primary" />
+              {notifyPopup === "overdue" && `Documentos atrasados (${myOverdueDocs.length})`}
+              {notifyPopup === "rework" && `Documentos em Retrabalho (${myReworkDocs.length})`}
+              {notifyPopup === "quality" && `Documentos em Qualidade (${qualityDocs.length})`}
+              {notifyPopup === "hours" && "Apontamento de horas"}
+            </DialogTitle>
+            <DialogDescription>
+              {notifyPopup === "overdue" && "Estes documentos atribuídos a você estão com o prazo vencido."}
+              {notifyPopup === "rework" && "Estes documentos atribuídos a você possuem retrabalho registrado."}
+              {notifyPopup === "quality" && "Estes documentos estão na etapa de Qualidade aguardando checagem de aprovação."}
+              {notifyPopup === "hours" && "Você ainda não registrou nenhuma hora trabalhada na data de hoje."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {notifyPopup === "hours" ? (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+              Use o bloco <b>Apontamento Diário</b> logo abaixo nesta tela para registrar suas horas de hoje.
+            </p>
+          ) : (
+            <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+              {(notifyPopup === "overdue" ? myOverdueDocs : notifyPopup === "rework" ? myReworkDocs : qualityDocs).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setNotifyPopup(null);
+                    setDetailChatOpen(false);
+                    setDetail(t);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition hover:bg-muted/60"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-foreground">
+                      {t.sandechCode ? <span className="mr-1.5 font-mono text-primary">{t.sandechCode}</span> : null}
+                      {t.title}
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {t.projectCode} · {t.status}
+                      {notifyPopup === "rework" && t.qualityReworkNote ? ` · ${t.qualityReworkNote}` : ""}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
+                    {t.dueDate ? fmtDate(t.dueDate) : "—"}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
