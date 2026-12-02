@@ -85,7 +85,12 @@ export function SelectPersonScreen({
             </Button>
           </div>
 
-          {adding ? (
+          {cloudSyncing ? (
+            <div className="flex flex-col items-center justify-center gap-2.5 py-10 text-center">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <p className="text-xs font-medium text-muted-foreground">Carregando colaboradores...</p>
+            </div>
+          ) : adding ? (
             <form onSubmit={handleCreate} className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
               <div className="space-y-1.5">
                 <Label htmlFor="new-person-name">Nome completo</Label>
