@@ -169,7 +169,7 @@ export function ImportEmissionsDialog({
                         <td className="p-2 font-mono text-[11px]">{item.sandech_code}</td>
                         <td className="max-w-[220px] truncate p-2 font-medium">{item.title}</td>
                         <td className="p-2 text-muted-foreground">{item.project_name}</td>
-                        <td className="p-2 font-mono">{item.forecast_date.split("-").reverse().join("/")}</td>
+                         <td className="p-2 font-mono">{item.forecast_date ? item.forecast_date.split("-").reverse().join("/") : "Sem previsão"}</td>
                         <td className="p-2">{item.emission_status}</td>
                       </tr>
                     ))}

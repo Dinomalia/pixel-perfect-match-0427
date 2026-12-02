@@ -17,3 +17,4 @@
 - Checklist editing in the document form uses draft updates until Save, preventing independent saves from being overwritten by stale form data.
 
 - Persist comments, mention notifications and planned emissions exclusively through the shared task provider; their separate relational tables do not exist, so duplicate remote writes and subscriptions fail.
+- Weekly GED imports retain documents with an explicit week or an emission date even without a forecast; preserve the blank forecast to avoid inventing deadlines.

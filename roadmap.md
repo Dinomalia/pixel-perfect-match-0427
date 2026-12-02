@@ -1,4 +1,5 @@
 # Revision fixes
+- [x] Fix weekly GED import dropping documents without a forecast and verify the uploaded workbook in Cronograma.
 - [x] Remove collaborator deletion from Kanban headers and verify card deletion from the details window.
 - [x] Move embedded Planner checklist text into checklist items and remove it from imported descriptions.
 - [x] Match reimported documents to existing cards, preserving hyphenated project codes, so repeated imports update without duplicating.

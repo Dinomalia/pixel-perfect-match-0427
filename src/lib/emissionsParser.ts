@@ -32,8 +32,8 @@ export function parseEmissionDate(val: unknown): string {
   if (!s) return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   const br = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (br) {
-    return `${br[3]}-${br[2]!.padStart(2, "0")}-${br[1]!.padStart(2, "0")}`;
+  if (br?.[1] && br[2] && br[3]) {
+    return `${br[3]}-${br[2].padStart(2, "0")}-${br[1].padStart(2, "0")}`;
   }
   return "";
 }
@@ -41,7 +41,8 @@ export function parseEmissionDate(val: unknown): string {
 function isoWeekNumber(isoDate: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 1;
   const [y, m, d] = isoDate.split("-").map(Number);
-  const date = new Date(Date.UTC(y!, m! - 1, d!));
+  if (y === undefined || m === undefined || d === undefined) return 1;
+  const date = new Date(Date.UTC(y, m - 1, d));
   const dayNum = date.getUTCDay() || 7;
   date.setUTCDate(date.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
@@ -105,7 +106,8 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
     throw new Error("Nenhuma aba com cabeçalhos de Emissões (Nº SANDECH / Data Previsão) foi encontrada.");
   }
 
-  const sheet = wb.Sheets[chosenSheetName]!;
+  const sheet = wb.Sheets[chosenSheetName];
+  if (!sheet) throw new Error("A aba de Emissões não foi encontrada.");
   const colIdx = (predicates: Array<(h: string) => boolean>): number => {
     const normList = headers.map(normHeader);
     for (const pred of predicates) {
@@ -141,11 +143,12 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
     if (!sandechCode) continue;
 
     const forecastDate = cForecastDate >= 0 ? parseEmissionDate(row[cForecastDate]) : "";
-    if (!forecastDate) continue;
-
     const emissionDateRaw = cEmissionDate >= 0 ? parseEmissionDate(row[cEmissionDate]) : "";
     const weekRaw = cWeek >= 0 ? Number(String(row[cWeek] ?? "").replace(/[^\d]/g, "")) : 0;
-    const weekNumber = Number.isFinite(weekRaw) && weekRaw > 0 ? Math.trunc(weekRaw) : isoWeekNumber(forecastDate);
+    const hasWeek = Number.isFinite(weekRaw) && weekRaw > 0;
+    // GED includes unplanned emissions: retain the blank forecast instead of inventing a deadline.
+    if (!hasWeek && !forecastDate && !emissionDateRaw) continue;
+    const weekNumber = hasWeek ? Math.trunc(weekRaw) : isoWeekNumber(forecastDate || emissionDateRaw);
 
     let gedLink = cellStr(cGedLink);
     if (cGedLink >= 0) {

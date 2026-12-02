@@ -3,6 +3,50 @@ import * as XLSX from "xlsx";
 import { parseEmissionDate, parseEmissionsWorkbook } from "@/lib/emissionsParser";
 
 describe("emissionsParser", () => {
+  it("keeps all four weekly documents, including the GED emission without a forecast", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ["Nº SANDECH", "Título", "Data Previsão", "Data Emissão", "Nº Semana", "Situação"],
+      ["FE-BRK-22.140-349-0009_A", "TROCADOR DE CALOR EA-288 - FOLHA DE DADOS", "", "02/12/2026", 48, "Emitidos Fora Previsto"],
+      ["RL-BRK-22.140-549-0013_A", "RELATÓRIO DE LEVANTAMENTO DE CAMPO - CALDEIRARIA", "04/12/2026", "30/11/2026", 48, "Emitidos no Prazo"],
+      ["MD-BRK-22.140-549-0013_A", "MEMORIAL DESCRITIVO - DEMOLIÇÃO FILTRO FD-1007 (A-1000)", "03/12/2026", "", 48, "Não Emitido"],
+      ["MD-BRK-22.140-549-0021_0", "MEMORIAL DESCRITIVO DE PROJETO", "03/12/2026", "", 48, "Não Emitido"],
+    ]), "Emissões");
+    const result = parseEmissionsWorkbook(wb);
+    expect(result.items).toHaveLength(4);
+    expect(result.weeks).toEqual([48]);
+    expect(result.items[0]).toMatchObject({
+      sandech_code: "FE-BRK-22.140-349-0009_A",
+      forecast_date: "",
+      emission_date: "2026-12-02",
+      emission_status: "Emitidos Fora Previsto",
+      week_number: 48,
+    });
+  });
+
+  it("keeps a pending document with an explicit week even without either date", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ["Nº SANDECH", "Título", "Data Previsão", "Nº Semana"],
+      ["MD-001_A", "Memorial", "", 48],
+    ]), "Emissões");
+    expect(parseEmissionsWorkbook(wb).items[0]).toMatchObject({
+      forecast_date: "", emission_date: null, week_number: 48,
+    });
+  });
+
+  it("uses the emission date for the week only when forecast and week are absent", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ["Nº SANDECH", "Título", "Data Previsão", "Data Emissão"],
+      ["FE-001_A", "Folha", "", "02/12/2026"],
+      ["FE-002_A", "Sem período", "", ""],
+    ]), "Emissões");
+    const result = parseEmissionsWorkbook(wb);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({ forecast_date: "", week_number: 49 });
+  });
+
   it("parses DD/MM/YYYY and Excel serial dates without -1 day timezone shift", () => {
     expect(parseEmissionDate("01/12/2026")).toBe("2026-12-01");
     expect(parseEmissionDate("5/3/2026")).toBe("2026-03-05");
