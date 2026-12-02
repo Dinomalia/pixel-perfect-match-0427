@@ -16,139 +16,20 @@ export type Database = {
     Tables: {
       planner_state: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          data?: Json
+          data?: NonNullable<Json>
           id: string
           updated_at?: string
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           updated_at?: string
-        }
-        Relationships: []
-      }
-      task_comments: {
-        Row: {
-          id: string
-          task_id: string
-          author_id: string
-          author_name: string
-          content: string
-          mentioned_ids: string[]
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          task_id: string
-          author_id: string
-          author_name: string
-          content: string
-          mentioned_ids?: string[]
-          created_at?: string
-        }
-        Update: {
-          id?: string
-          task_id?: string
-          author_id?: string
-          author_name?: string
-          content?: string
-          mentioned_ids?: string[]
-          created_at?: string
-        }
-        Relationships: []
-      }
-      notifications: {
-        Row: {
-          id: string
-          recipient_id: string
-          sender_name: string
-          task_id: string
-          comment_id: string | null
-          type: string
-          message_preview: string
-          is_read: boolean
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          recipient_id: string
-          sender_name: string
-          task_id: string
-          comment_id?: string | null
-          type?: string
-          message_preview?: string
-          is_read?: boolean
-          created_at?: string
-        }
-        Update: {
-          id?: string
-          recipient_id?: string
-          sender_name?: string
-          task_id?: string
-          comment_id?: string | null
-          type?: string
-          message_preview?: string
-          is_read?: boolean
-          created_at?: string
-        }
-        Relationships: []
-      }
-      planned_emissions: {
-        Row: {
-          id: string
-          project_name: string
-          coordinator: string
-          sandech_code: string
-          grd_code: string | null
-          title: string
-          discipline: string
-          ged_status: string
-          emission_status: string
-          forecast_date: string
-          emission_date: string | null
-          delta_days: number | null
-          week_number: number
-          ged_link: string | null
-          imported_at: string
-        }
-        Insert: {
-          id?: string
-          project_name: string
-          coordinator?: string
-          sandech_code: string
-          grd_code?: string | null
-          title: string
-          discipline?: string
-          ged_status?: string
-          emission_status?: string
-          forecast_date: string
-          emission_date?: string | null
-          delta_days?: number | null
-          week_number: number
-          ged_link?: string | null
-          imported_at?: string
-        }
-        Update: {
-          id?: string
-          project_name?: string
-          coordinator?: string
-          sandech_code?: string
-          grd_code?: string | null
-          title?: string
-          discipline?: string
-          ged_status?: string
-          emission_status?: string
-          forecast_date?: string
-          emission_date?: string | null
-          delta_days?: number | null
-          week_number?: number
-          ged_link?: string | null
-          imported_at?: string
         }
         Relationships: []
       }
