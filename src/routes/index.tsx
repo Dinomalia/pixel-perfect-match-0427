@@ -117,7 +117,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
     if (!win) {
       toast.error("O navegador bloqueou a nova janela. Permita popups para abrir em janela separada.");
     } else {
-      toast.success("Mec Jr aberto em outra janela!");
+      toast.success("MEC JR aberto em outra janela!");
     }
   };
   const me = selectedMe && people.some((p) => p.id === selectedMe) ? selectedMe : (people[0]?.id ?? "p1");
@@ -266,7 +266,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-navy-foreground/10"><KanbanSquare className="h-5 w-5" /></div>
-            <div className="min-w-0"><h1 className="truncate text-base font-bold leading-tight">Mec Jr</h1><p className="text-xs opacity-70">Gestão de tarefas e projetos</p></div>
+            <div className="min-w-0"><h1 className="truncate text-base font-bold leading-tight">MEC JR</h1><p className="text-xs opacity-70">Gestão de tarefas e projetos</p></div>
           </div>
           <Tabs value={view} onValueChange={(v) => setView(v as View)} className="order-3 w-full sm:order-none sm:ml-4 sm:w-auto">
             <TabsList className="w-full flex-wrap bg-navy-foreground/10 sm:w-auto">
@@ -595,7 +595,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
             variant="secondary"
             size="sm"
             onClick={openStandaloneWindow}
-            title="Abrir Mec Jr em outra janela sincronizada"
+            title="Abrir MEC JR em outra janela sincronizada"
             className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25"
           >
             <AppWindow className="mr-1.5 h-4 w-4" />Outra Janela
