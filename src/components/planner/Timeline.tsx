@@ -1001,18 +1001,16 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                         )}
                                       </div>
                                     </TooltipTrigger>
-                                    <TooltipContent className="max-w-xs space-y-1 p-3 text-xs">
-                                      <p className="font-bold">{t.title}</p>
-                                      <p className="text-muted-foreground">
-                                        {companyOf(t.projectCode)?.name} · {proj?.code ?? t.projectCode}{phase ? ` (${phase.name})` : ""}
+                                    <TooltipContent className="max-w-[260px] space-y-1.5 rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground shadow-lg">
+                                      <p className="font-semibold leading-snug text-foreground">{t.title}</p>
+                                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                        <StatusBadge status={t.status} />
+                                        <span>· {ownerNames}</span>
+                                      </div>
+                                      <p className="font-mono text-[11px] text-muted-foreground">
+                                        {fmtDate(effStartStr)} → {fmtDate(effDueStr)}
+                                        {(t.excludedDays?.length ?? 0) > 0 ? ` (${t.excludedDays!.length}d cortado)` : ""}
                                       </p>
-                                      <p><b>Status:</b> {t.status}</p>
-                                      <p><b>Responsável:</b> {ownerNames}</p>
-                                      <p><b>Período:</b> {fmtDate(effStartStr)} até {fmtDate(effDueStr)}</p>
-                                      {(t.excludedDays?.length ?? 0) > 0 && (
-                                        <p><b>Dias cortados:</b> {t.excludedDays!.length}</p>
-                                      )}
-                                      <p className="text-[11px] text-muted-foreground">Clique para abrir · Arraste para mudar datas · Botão direito corta um dia</p>
                                     </TooltipContent>
                                   </Tooltip>
                                 );
