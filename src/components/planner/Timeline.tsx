@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Scissors, Search, Send, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Scissors, Search, Send, Settings, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,19 +136,23 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [cutMode, setCutMode] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [scrollTargetId, setScrollTargetId] = useState<string | null>(null);
-  const [highlightTaskId, setHighlightTaskId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
     if (!scrollTargetId) return;
     const el = rowRefs.current[scrollTargetId];
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const container = scrollContainerRef.current;
+    if (el && container) {
+      const elRect = el.getBoundingClientRect();
+      const contRect = container.getBoundingClientRect();
+      // Só rola se a linha saiu da área visível (ex.: desceu muito na escadinha)
+      if (elRect.top < contRect.top + 56 || elRect.bottom > contRect.bottom) {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
     setScrollTargetId(null);
-    const timer = window.setTimeout(() => setHighlightTaskId(null), 1800);
-    return () => window.clearTimeout(timer);
   }, [scrollTargetId]);
 
   useEffect(() => {
@@ -242,7 +246,6 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
               nextDue = candidate >= barDrag.origStart ? candidate : barDrag.origStart;
             }
             upsertTask({ ...task, startDate: nextStart, dueDate: nextDue });
-            setHighlightTaskId(task.id);
             setScrollTargetId(task.id);
             toast.success(`Prazo atualizado: ${fmtDate(nextStart)} → ${fmtDate(nextDue)}`);
           }
@@ -561,6 +564,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
           </div>
 
           <div
+            ref={scrollContainerRef}
             className={cn(
               "kanban-scroll select-none overflow-auto rounded-xl border border-border bg-card shadow-card",
               fullscreen ? "min-h-0 flex-1" : "max-h-[70vh]",
@@ -771,10 +775,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                         <div
                           key={t.id}
                           ref={(el) => { rowRefs.current[t.id] = el; }}
-                          className={cn(
-                            "border-b border-border/80 transition-all",
-                            highlightTaskId === t.id && "ring-2 ring-inset ring-primary bg-primary/10",
-                          )}
+                          className="border-b border-border/80"
                         >
                           <div
                             className={cn(
@@ -981,6 +982,11 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                         <span className="min-w-0 flex-1 truncate px-1.5 text-[11px] font-semibold">
                                           {isFirst ? compactLabel : ""}
                                         </span>
+                                        {isLast && seg.toIdx === e && e <= days && (
+                                          <span title={`Dia de conclusão: ${fmtDate(effDueStr)}`} className="mr-1 flex shrink-0 items-center">
+                                            <Settings className="h-3 w-3 text-white/95" />
+                                          </span>
+                                        )}
                                         {isLast && !cutMode && (
                                           <div
                                             onPointerDown={(ev) => {

@@ -18,7 +18,6 @@ import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
-import { CronosView } from "@/components/planner/CronosView";
 import { AppsView } from "@/components/apps/AppsView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
@@ -88,7 +87,7 @@ export const Route = createFileRoute("/")({
   component: IndexPage,
 });
 
-type View = "home" | "kanban" | "dashboard" | "timeline" | "cronos" | "apps" | "trash";
+type View = "home" | "kanban" | "dashboard" | "timeline" | "apps" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
@@ -302,7 +301,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <TabsTrigger value="kanban" className="nav-tab"><KanbanSquare className="mr-1.5 h-4 w-4" />Kanban</TabsTrigger>
               <TabsTrigger value="dashboard" className="nav-tab"><BarChart3 className="mr-1.5 h-4 w-4" />Dashboard</TabsTrigger>
               <TabsTrigger value="timeline" className="nav-tab"><CalendarDays className="mr-1.5 h-4 w-4" />Cronograma</TabsTrigger>
-              <TabsTrigger value="cronos" className="nav-tab"><Clock className="mr-1.5 h-4 w-4" />Cronos</TabsTrigger>
               <TabsTrigger value="apps" className="nav-tab"><LayoutGrid className="mr-1.5 h-4 w-4" />Apps</TabsTrigger>
               <TabsTrigger value="trash" className="nav-tab"><Trash2 className="mr-1.5 h-4 w-4" />Lixeira{trash.length > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{trash.length}</span>}</TabsTrigger>
             </TabsList>
@@ -633,14 +631,17 @@ function App({ onLogout }: { onLogout?: () => void }) {
                   Continua rodando no navegador com sincronização em tempo real, sem precisar instalar programa.
                 </p>
               </div>
-              <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={openStandaloneWindow}>
+              <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={triggerInstallApp}>
+                <MonitorDown className="h-3.5 w-3.5" />
+                {installPrompt ? "Instalar App (ícone próprio na barra)" : "Fixar como App (ícone próprio na barra)"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="w-full justify-start gap-2 text-xs" onClick={openStandaloneWindow}>
                 <ExternalLink className="h-3.5 w-3.5" />
                 Abrir em janela separada agora
               </Button>
-              <Button type="button" size="sm" variant="outline" className="w-full justify-start gap-2 text-xs" onClick={triggerInstallApp}>
-                <MonitorDown className="h-3.5 w-3.5" />
-                {installPrompt ? "Criar atalho (Adicionar à Tela Inicial)" : "Como fixar atalho na Área de Trabalho"}
-              </Button>
+              <p className="text-[10px] leading-snug text-muted-foreground">
+                Para ter ícone próprio fixável na barra de tarefas do Windows, use <b>Instalar App</b> (ou menu do navegador → <i>Instalar ProjectHub</i>).
+              </p>
             </PopoverContent>
           </Popover>
           <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)} className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25">
@@ -773,7 +774,6 @@ function App({ onLogout }: { onLogout?: () => void }) {
         )}
         {view === "dashboard" && <DashboardView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
-        {view === "cronos" && <CronosView />}
         {view === "apps" && <AppsView />}
         {view === "trash" && <TrashView />}
       </main>
