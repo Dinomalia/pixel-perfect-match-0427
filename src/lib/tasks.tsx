@@ -919,9 +919,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         ];
         setAssignmentNotifications((ns) => [...newNotifs, ...ns].slice(0, 150));
       }
-      const normalizedTask: Task = task.status.trim().toLowerCase() === "aprovado" && !task.completedAt
-        ? { ...task, completedAt: new Date().toISOString() }
-        : task;
+      const wasAprovado = prev?.status.trim().toLowerCase() === "aprovado";
+      const isAprovado = task.status.trim().toLowerCase() === "aprovado";
+      const normalizedTask: Task = isAprovado
+        ? { ...task, completedAt: task.completedAt ?? new Date().toISOString(), reopened: undefined }
+        : wasAprovado
+          ? { ...task, completedAt: undefined, reopened: true }
+          : task;
       let actorId = "";
       try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
       const actorName = people.find((p) => p.id === actorId)?.name;
@@ -981,6 +985,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks((ts) => ts.map((x) => {
         if (x.id !== id) return x;
         const selected = selectRevision(x, activeRevisions[id]);
+        const wasAprovado = selected.status.trim().toLowerCase() === "aprovado";
         const isAprovado = status.trim().toLowerCase() === "aprovado";
         let actorId = "";
         try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
@@ -990,7 +995,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           {
             ...selected,
             status,
-            completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
+            completedAt: isAprovado
+              ? (selected.completedAt ?? new Date().toISOString())
+              : wasAprovado
+                ? undefined
+                : selected.completedAt,
+            reopened: isAprovado ? undefined : wasAprovado ? true : selected.reopened,
           },
           actorName,
         );
