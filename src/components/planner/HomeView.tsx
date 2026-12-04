@@ -331,8 +331,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
 
   const copyWeeklySummary = () => {
     if (weeklyByDoc.length === 0) { toast.error("Nenhum apontamento nesta semana"); return; }
-    const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) - ${person?.name ?? "Colaborador"}`;
-    const cols = ["Projeto", "Documento", "Total (h)"].join("\t");
+    const fmtH = (v: number) => `${String(fmtHours(v)).replace(".", ",")} h`;
+    const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) — ${person?.name ?? "Colaborador"}`;
+    const sep = "----------------------------------------";
     const lines = weeklyByDoc.map((r) => {
       const corp = isCorpId(r.taskId);
       const project = corp ? "CORPORATIVO" : (r.task?.projectCode ?? r.fallbackCode ?? "—");
@@ -341,10 +342,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       const doc = corp
         ? (r.corpLabel ?? "Atividade corporativa")
         : (docTitle ? `${docCode ? `${docCode} - ` : ""}${docTitle}` : `Documento (${r.taskId})`);
-      return [project, doc, String(r.total).replace(".", ",")].join("\t");
+      return `• ${project} | ${doc}: ${fmtH(r.total)}`;
     });
-    const footer = `Total Geral da Semana: ${String(weekTotalHours).replace(".", ",")} h`;
-    void copyPath([header, cols, ...lines, footer].join("\n"), "Resumo da semana copiado!");
+    const footer = `Total Geral da Semana: ${fmtH(weekTotalHours)}`;
+    void copyPath([header, sep, ...lines, sep, footer].join("\n"), "Resumo da semana copiado!");
   };
 
   const myNewAssignments = useMemo(
