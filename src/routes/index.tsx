@@ -118,19 +118,28 @@ function App({ onLogout }: { onLogout?: () => void }) {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
-  const openStandaloneWindow = () => {
+  const openStandaloneWindow = async () => {
     setAppMenuOpen(false);
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const res = await installPrompt.userChoice;
+      if (res.outcome === "accepted") {
+        setInstallPrompt(null);
+        toast.success("App criado! Abra pelo atalho para usar em janela própria com ícone na barra de tarefas.");
+        return;
+      }
+    }
     const w = Math.min(1440, window.screen.availWidth - 40);
     const h = Math.min(900, window.screen.availHeight - 40);
     const win = window.open(
       window.location.href,
       "projecthub-app-window",
-      `popup=yes,width=${w},height=${h},menubar=no,toolbar=no,location=no,status=no`,
+      `popup=yes,width=${w},height=${h},menubar=no,toolbar=no,location=no,status=no,scrollbars=yes,resizable=yes`,
     );
     if (!win) {
       toast.error("O navegador bloqueou a nova janela. Permita popups para abrir em janela separada.");
     } else {
-      toast.success("ProjectHub aberto em janela separada e sincronizada!");
+      toast.info("Janela separada aberta! Para ter ícone próprio fixável na barra de tarefas, use o menu do navegador → Instalar ProjectHub.");
     }
   };
 

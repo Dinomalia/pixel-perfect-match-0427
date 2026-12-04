@@ -909,6 +909,17 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                 );
                               })}
 
+                              {/* Engrenagem fixa no dia de conclusão (sempre visível e com alto contraste, mesmo se o último dia for cortado) */}
+                              {e >= 1 && e <= days && (
+                                <span
+                                  title={`Dia de conclusão: ${fmtDate(effDueStr)}`}
+                                  style={{ left: (e - 1) * dayWidth + dayWidth - 18 }}
+                                  className="pointer-events-none absolute top-1/2 z-20 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full bg-white text-slate-900 shadow-sm ring-1 ring-black/25"
+                                >
+                                  <Settings className="h-2.5 w-2.5" />
+                                </span>
+                              )}
+
                               {/* Segmentos contínuos da barra do documento */}
                               {barSegments.map((seg, segIdx) => {
                                 const segLeft = seg.fromIdx * dayWidth + 2;
@@ -982,11 +993,6 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                         <span className="min-w-0 flex-1 truncate px-1.5 text-[11px] font-semibold">
                                           {isFirst ? compactLabel : ""}
                                         </span>
-                                        {isLast && seg.toIdx === e && e <= days && (
-                                          <span title={`Dia de conclusão: ${fmtDate(effDueStr)}`} className="mr-1 flex shrink-0 items-center">
-                                            <Settings className="h-3 w-3 text-white/95" />
-                                          </span>
-                                        )}
                                         {isLast && !cutMode && (
                                           <div
                                             onPointerDown={(ev) => {
