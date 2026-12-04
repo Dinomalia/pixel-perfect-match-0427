@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Search, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Search, Send, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { fmtDate, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
-import { usePlannedEmissions } from "@/lib/plannedEmissions";
+import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
+import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
 import { EmissionsView } from "./EmissionsView";
 import { ImportEmissionsDialog } from "./ImportEmissionsDialog";
@@ -123,6 +124,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [tagFilter, setTagFilter] = useState("all");
   const [personFilter, setPersonFilter] = useState("all");
   const [onlyPlanned, setOnlyPlanned] = useState(false);
+  const [onlyLinkedEmission, setOnlyLinkedEmission] = useState(false);
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [rangeStart, setRangeStart] = useState("");
   const [rangeEnd, setRangeEnd] = useState("");
@@ -178,6 +180,16 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   }, [dates]);
 
   const personIds = useMemo(() => people.map((p) => p.id), [people]);
+
+  const linkedEmissionByTaskId = useMemo(() => {
+    const index = buildEmissionCardIndex(filtered);
+    const map = new Map<string, PlannedEmission>();
+    for (const em of emissions) {
+      const card = findCardForEmission(index, em.sandech_code);
+      if (card && !map.has(card.id)) map.set(card.id, em);
+    }
+    return map;
+  }, [filtered, emissions]);
 
   // Global pointer handlers for resizing sidebar, dragging bars, and painting day cells
   useEffect(() => {
@@ -244,6 +256,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     if (personFilter !== "all" && personFilter !== "none" && !t.assignees.includes(personFilter)) return false;
     if (tagFilter !== "all" && !(t.subtags ?? []).some((s) => s.toLowerCase() === tagFilter.toLowerCase())) return false;
     if (onlyPlanned && !(t.plannedDays?.length || t.startDate)) return false;
+    if (onlyLinkedEmission && !linkedEmissionByTaskId.has(t.id)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const hay = `${t.title} ${t.projectCode} ${t.docType} ${t.sandechCode ?? ""} ${t.clientCode ?? ""}`.toLowerCase();
@@ -479,11 +492,15 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                 <input type="checkbox" checked={onlyPlanned} onChange={(e) => setOnlyPlanned(e.target.checked)} className="accent-primary" />
                 Só com planejamento
               </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+                <input type="checkbox" checked={onlyLinkedEmission} onChange={(e) => setOnlyLinkedEmission(e.target.checked)} className="accent-amber-500" />
+                Plano de Emissão
+              </label>
               <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
                 <input type="checkbox" checked={includeCompleted} onChange={(e) => setIncludeCompleted(e.target.checked)} className="accent-primary" />
                 Incluir concluídos
               </label>
-              {(searchQuery || statusFilter !== "active" || tagFilter !== "all" || personFilter !== "all" || onlyPlanned || includeCompleted || rangeStart || rangeEnd) && (
+              {(searchQuery || statusFilter !== "active" || tagFilter !== "all" || personFilter !== "all" || onlyPlanned || onlyLinkedEmission || includeCompleted || rangeStart || rangeEnd) && (
                 <Button
                   type="button"
                   size="sm"
@@ -495,6 +512,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                     setTagFilter("all");
                     setPersonFilter("all");
                     setOnlyPlanned(false);
+                    setOnlyLinkedEmission(false);
                     setIncludeCompleted(false);
                     setRangeStart("");
                     setRangeEnd("");
@@ -541,6 +559,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300"><span className="size-2.5 rounded-sm bg-amber-500" />Plano de Emissão (linkado)</span>
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-muted-foreground/30" />Fim de semana</span>
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-amber-400/50" />Feriado SP/RJ</span>
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary" />Dia marcado</span>
@@ -730,13 +749,24 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                       const plannedSet = new Set(t.plannedDays ?? []);
                       const doneChecks = (t.checklist ?? []).filter((c) => c.done).length;
                       const totalChecks = (t.checklist ?? []).length;
+                      const linkedEm = linkedEmissionByTaskId.get(t.id);
 
                       return (
-                        <div key={t.id} className="flex border-b border-border/80 hover:bg-muted/20" style={{ height: rowH }}>
+                        <div
+                          key={t.id}
+                          className={cn(
+                            "flex border-b border-border/80 hover:bg-muted/20",
+                            linkedEm && "bg-amber-500/10 hover:bg-amber-500/15",
+                          )}
+                          style={{ height: rowH }}
+                        >
                           {!sidebarHidden && (
                             <div
                               style={{ width: sideW }}
-                              className="sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-card px-2 py-1"
+                              className={cn(
+                                "sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-card px-2 py-1",
+                                linkedEm && "border-l-4 border-l-amber-500 bg-amber-500/10",
+                              )}
                             >
                               <input
                                 type="checkbox"
@@ -755,10 +785,15 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                 title="Abrir detalhes e checklist"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate font-mono text-[10px] font-semibold text-muted-foreground">
-                                    [{t.docType}] {t.sandechCode || t.projectCode}
+                                  <p className="flex items-center gap-1 truncate font-mono text-[10px] font-semibold text-muted-foreground">
+                                    <span className="truncate">[{t.docType}] {t.sandechCode || t.projectCode}</span>
+                                    {linkedEm && (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.2 font-sans text-[9px] font-bold text-amber-800 dark:text-amber-300" title={`Plano de Emissão: Semana ${linkedEm.week_number} (${fmtDate(linkedEm.forecast_date)})`}>
+                                        <Send className="h-2.5 w-2.5" />S{linkedEm.week_number}
+                                      </span>
+                                    )}
                                     {totalChecks > 0 && (
-                                      <span className="ml-1.5 inline-flex items-center gap-0.5 text-primary">
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 text-primary">
                                         <CheckSquare className="inline h-2.5 w-2.5" />{doneChecks}/{totalChecks}
                                       </span>
                                     )}
