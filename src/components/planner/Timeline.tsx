@@ -135,7 +135,21 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [barDrag, setBarDrag] = useState<BarDrag | null>(null);
   const [cutMode, setCutMode] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(null);
+  const [highlightTaskId, setHighlightTaskId] = useState<string | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  useEffect(() => {
+    if (!scrollTargetId) return;
+    const el = rowRefs.current[scrollTargetId];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    setScrollTargetId(null);
+    const timer = window.setTimeout(() => setHighlightTaskId(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [scrollTargetId]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -228,6 +242,8 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
               nextDue = candidate >= barDrag.origStart ? candidate : barDrag.origStart;
             }
             upsertTask({ ...task, startDate: nextStart, dueDate: nextDue });
+            setHighlightTaskId(task.id);
+            setScrollTargetId(task.id);
             toast.success(`Prazo atualizado: ${fmtDate(nextStart)} → ${fmtDate(nextDue)}`);
           }
         }
@@ -752,7 +768,14 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                       }
 
                       return (
-                        <div key={t.id} className="border-b border-border/80">
+                        <div
+                          key={t.id}
+                          ref={(el) => { rowRefs.current[t.id] = el; }}
+                          className={cn(
+                            "border-b border-border/80 transition-all",
+                            highlightTaskId === t.id && "ring-2 ring-inset ring-primary bg-primary/10",
+                          )}
+                        >
                           <div
                             className={cn(
                               "flex hover:bg-muted/20",

@@ -4,14 +4,14 @@ import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { STATUS_STYLE, getStageColor, getStatusStyle, getSubtagColor, initials, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
+import { STATUS_STYLE, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
 import { CardChecklist } from "./Checklist";
 import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 import { NewRevisionDialog, RevisionSelect, confirmDeleteRevision } from "./Revisions";
 
 export type GroupBy = "status" | "person" | "project";
-type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; items: Task[] };
+type Col = { key: string; title: string; sub?: string | undefined; dot?: string | undefined; color?: string | undefined; avatar?: string | undefined; avatarColor?: string | undefined; items: Task[] };
 
 const UNASSIGNED = "__unassigned__";
 
@@ -44,7 +44,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
     const peopleIds = new Set(people.map((p) => p.id));
     const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => !t.assignees.some((id) => peopleIds.has(id))));
     cols = [
-      ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
+      ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), avatarColor: getPersonColor(p, people), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
       { key: UNASSIGNED, title: "Desalocado", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems },
     ];
   } else {
@@ -72,7 +72,14 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
           <header className="mb-3 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {(c.dot || c.color) && <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", c.dot)} style={c.color ? { backgroundColor: c.color } : undefined} />}
-              {c.avatar && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{c.avatar}</span>}
+              {c.avatar && (
+                <span
+                  style={c.avatarColor ? { backgroundColor: c.avatarColor } : undefined}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-white"
+                >
+                  {c.avatar}
+                </span>
+              )}
               <div className="min-w-0">
                 <h2 className="truncate font-semibold leading-tight">{c.title}</h2>
                 {c.sub && <p className="truncate text-xs text-muted-foreground">{c.sub}</p>}

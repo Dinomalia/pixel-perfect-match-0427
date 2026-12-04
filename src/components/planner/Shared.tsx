@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { PRIORITY_STYLE, STATUS_STYLE, daysUntil, fmtDate, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
+import { PRIORITY_STYLE, STATUS_STYLE, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
 
 export function StatusBadge({ status }: { status: Status }) {
   const { stages } = useTasks();
@@ -33,7 +33,10 @@ export function Avatars({ ids, size = "sm" }: { ids: string[]; size?: "sm" | "md
         return (
           <Tooltip key={id}>
             <TooltipTrigger asChild>
-              <span className={cn("grid shrink-0 place-items-center rounded-full border-2 border-card bg-primary font-semibold text-primary-foreground", size === "sm" ? "h-7 w-7 text-[10px]" : "h-8 w-8 text-xs")}>
+              <span
+                style={{ backgroundColor: getPersonColor(p) }}
+                className={cn("grid shrink-0 place-items-center rounded-full border-2 border-card font-semibold text-white", size === "sm" ? "h-7 w-7 text-[10px]" : "h-8 w-8 text-xs")}
+              >
                 {initials(p.name)}
               </span>
             </TooltipTrigger>
@@ -62,7 +65,8 @@ export function AssigneePicker({ task }: { task: Task }) {
             assigned.map((p) => (
               <span
                 key={p!.id}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-card bg-primary text-[10px] font-semibold text-primary-foreground"
+                style={{ backgroundColor: getPersonColor(p!) }}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-card text-[10px] font-semibold text-white"
               >
                 {initials(p!.name)}
               </span>
