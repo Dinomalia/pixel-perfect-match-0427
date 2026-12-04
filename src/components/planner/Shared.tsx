@@ -97,7 +97,7 @@ export function AssigneePicker({ task }: { task: Task }) {
                     upsertTask({ ...task, assignees: next });
                   }}
                 />
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground">
+                <span style={{ backgroundColor: getPersonColor(p, people) }} className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white">
                   {initials(p.name)}
                 </span>
                 <span className="truncate">{p.name}</span>

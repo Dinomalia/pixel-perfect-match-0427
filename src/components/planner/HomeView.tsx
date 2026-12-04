@@ -9,11 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, fmtDate, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
-import { DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
+import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
 function Kpi({
@@ -72,7 +72,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, allTasks, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -377,7 +377,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-4">
-            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{person ? initials(person.name) : "?"}</span>
+            <span style={{ backgroundColor: getPersonColor(person, people) }} className="grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-bold text-white">{person ? initials(person.name) : "?"}</span>
             <div className="min-w-0">
               <h2 className="text-2xl font-bold tracking-tight">{hello}, {person?.name.split(" ")[0]}</h2>
               <p className="text-xs italic text-primary/90">“{engQuote}”</p>
@@ -777,7 +777,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                     <StatusSelect task={t} />
-                    <PriorityBadge priority={t.priority} />
+                    <div className="flex items-center gap-1.5">
+                      <AssigneePicker task={t} />
+                      <PriorityBadge priority={t.priority} />
+                    </div>
                   </div>
                   <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>

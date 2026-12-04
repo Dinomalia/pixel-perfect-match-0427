@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PRIORITIES, docLabel, getSubtagColor, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
+import { PRIORITIES, docLabel, getPersonColor, getSubtagColor, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { TaskChatPanel } from "./TaskChatPanel";
 import { cn } from "@/lib/utils";
@@ -32,11 +32,22 @@ const NONE = "__none__";
 function parseProjectInput(raw: string): { code: string; name: string } {
   const clean = raw.trim();
   if (!clean) return { code: "", name: "" };
-  const sep = clean.match(/^([^\s·—-]+(?:-[^\s·—-]+)*)\s*[·—-]\s+(.+)$/) ?? clean.match(/^([A-Za-z0-9_-]{2,20})\s+(.+)$/);
+  const sep = clean.match(/^([^\s·—-]+(?:-[^\s·—-]+)*)\s*[·—-]\s+(.+)$/);
   if (sep) {
-    return { code: sep[1]!.trim().toUpperCase(), name: sep[2]!.trim() };
+    return { code: sep[1]!.trim().toUpperCase().slice(0, 40), name: sep[2]!.trim().slice(0, 120) };
   }
-  return { code: clean.toUpperCase(), name: clean };
+  const codePrefix = clean.match(/^([A-Za-z0-9._-]*\d[A-Za-z0-9._-]{1,19})\s+(.+)$/);
+  if (codePrefix) {
+    return { code: codePrefix[1]!.trim().toUpperCase().slice(0, 40), name: codePrefix[2]!.trim().slice(0, 120) };
+  }
+  // Nome só com letras/espaços: gera código curto automático e preserva o nome completo
+  const generatedCode = clean
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32) || clean.toUpperCase().slice(0, 32);
+  return { code: generatedCode, name: clean.slice(0, 120) };
 }
 
 export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialChatOpen, currentPersonId }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; defaultStatus?: Status; initialChatOpen?: boolean; currentPersonId?: string }) {
@@ -121,7 +132,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
     let createdParentId: string | undefined;
     if (code === NEW || cid !== companyId) {
       const parsed = parseProjectInput(newCode);
-      if (!parsed.code || parsed.code.length > 40 || parsed.name.length > 120) { toast.error("Informe o projeto"); return; }
+      if (!parsed.code || !parsed.name) { toast.error("Informe o projeto"); return; }
       createdParentId = addParentProject({ code: parsed.code, name: parsed.name, companyId: cid }).id;
       addProject({ code: parsed.code, name: parsed.name, companyId: cid });
       code = parsed.code;
@@ -557,7 +568,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
               {people.map((p) => (
                 <label key={p.id} className="flex cursor-pointer items-center gap-2 text-sm">
                   <Checkbox checked={form.assignees.includes(p.id)} onCheckedChange={(c) => set("assignees", c ? [...form.assignees, p.id] : form.assignees.filter((x) => x !== p.id))} />
-                  <span className="grid h-6 w-6 place-items-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">{initials(p.name)}</span>
+                  <span style={{ backgroundColor: getPersonColor(p, people) }} className="grid h-6 w-6 place-items-center rounded-full text-[10px] font-semibold text-white">{initials(p.name)}</span>
                   <span className="min-w-0 truncate">{p.name}</span>
                 </label>
               ))}

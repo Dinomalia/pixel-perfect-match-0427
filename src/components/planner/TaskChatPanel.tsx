@@ -3,7 +3,7 @@ import { Loader2, MessageSquare, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { initials, useTasks, type Person } from "@/lib/tasks";
+import { getPersonColor, initials, useTasks, type Person } from "@/lib/tasks";
 import { formatRelativeTime, useTaskComments } from "@/lib/taskChat";
 
 const ME_KEY = "projecthub-me-v1";
@@ -184,7 +184,7 @@ export function TaskChatPanel({
             const isMine = currentPerson?.id === c.author_id;
             return (
               <div key={c.id} className="group flex items-start gap-2.5">
-                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+                <span style={{ backgroundColor: getPersonColor(c.author_id, people) }} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white">
                   {initials(c.author_name)}
                 </span>
                 <div className="min-w-0 flex-1 rounded-lg border border-border bg-card px-3 py-2 shadow-xs">
@@ -238,7 +238,7 @@ export function TaskChatPanel({
                   idx === mentionActiveIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
                 )}
               >
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+                <span style={{ backgroundColor: getPersonColor(p, people) }} className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[10px] font-semibold text-white">
                   {initials(p.name)}
                 </span>
                 <div className="min-w-0 flex-1">
