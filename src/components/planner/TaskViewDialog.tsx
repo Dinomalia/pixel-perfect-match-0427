@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
 import { ChecklistEditor } from "./Checklist";
-import { copyPath, DocTypeBadge, FolderCopy, GedeLink, StatusBadge } from "./Shared";
+import { AssigneePicker, copyPath, DocTypeBadge, FolderCopy, GedeLink, StatusBadge } from "./Shared";
 import { TaskChatPanel } from "./TaskChatPanel";
 import { toastDeleted } from "./Trash";
 
@@ -181,7 +181,16 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             <Row icon={FileText} label="Disciplina"><span className="inline-flex items-center gap-2"><DocTypeBadge type={task.docType} />{docLabel(task.docType)}</span></Row>
             <Row icon={Hash} label="Código SANDECH"><CopyableCode value={task.sandechCode} label="Código SANDECH" /></Row>
             <Row icon={Hash} label="Código Cliente"><CopyableCode value={task.clientCode} label="Código Cliente" /></Row>
-            <Row icon={Users} label="Responsáveis">{people.length ? <span className="flex flex-wrap gap-2">{people.map((p) => <span key={p.id} className="inline-flex items-center gap-1.5"><span style={{ backgroundColor: getPersonColor(p) }} className="grid h-6 w-6 place-items-center rounded-full text-[10px] font-semibold text-white">{initials(p.name)}</span>{p.name}</span>)}</span> : "—"}</Row>
+            <Row icon={Users} label="Responsáveis">
+              <div className="flex flex-wrap items-center gap-2">
+                <AssigneePicker task={task} />
+                {people.length > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {people.map((p) => p.name).join(", ")}
+                  </span>
+                )}
+              </div>
+            </Row>
             <Row icon={CalendarDays} label="Prazo">{task.startDate ? `${fmtDate(task.startDate)} → ${fmtDate(task.dueDate)}` : fmtDate(task.dueDate)}</Row>
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>

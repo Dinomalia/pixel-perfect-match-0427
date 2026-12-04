@@ -9,14 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { fmtDate, getPersonColor, getStageColor, getStatusStyle, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
 import { ChecklistEditor } from "./Checklist";
 import { EmissionsView } from "./EmissionsView";
 import { ImportEmissionsDialog } from "./ImportEmissionsDialog";
-import { StatusBadge } from "./Shared";
+import { AssigneePicker, StatusBadge } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 
 function useToday() {
@@ -825,16 +825,10 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                                     </p>
                                     <p className="truncate text-xs font-medium">{t.title}</p>
                                   </div>
-                                  {owner && (
-                                    <span
-                                      title={ownerNames}
-                                      style={{ backgroundColor: dayColor }}
-                                      className="grid size-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
-                                    >
-                                      {initials(owner)}
-                                    </span>
-                                  )}
                                 </button>
+                                <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  <AssigneePicker task={t} />
+                                </div>
                                 <div className="w-[104px] shrink-0">
                                   <Select value={t.status} onValueChange={(v) => moveTask(t.id, v)}>
                                     <SelectTrigger className="h-7 px-1.5 text-[11px]"><SelectValue /></SelectTrigger>

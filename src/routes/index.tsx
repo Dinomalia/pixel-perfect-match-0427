@@ -143,6 +143,30 @@ function App({ onLogout }: { onLogout?: () => void }) {
     }
   };
 
+  const downloadAppLauncher = () => {
+    setAppMenuOpen(false);
+    const url = window.location.origin;
+    const bat = [
+      "@echo off",
+      `set "APP_URL=${url}"`,
+      `where msedge >nul 2>&1 && (start "" msedge --app="%APP_URL%" & exit /b)`,
+      `if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" & exit /b)`,
+      `if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" & exit /b)`,
+      `if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" & exit /b)`,
+      `if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" & exit /b)`,
+      `start "" "%APP_URL%"`,
+    ].join("\r\n");
+    const blob = new Blob([bat], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "ProjectHub-App.cmd";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast.success("Atalho ProjectHub-App.cmd baixado! Abra ele para rodar como App em janela própria.");
+  };
+
   const triggerInstallApp = async () => {
     setAppMenuOpen(false);
     if (installPrompt) {
@@ -640,16 +664,29 @@ function App({ onLogout }: { onLogout?: () => void }) {
                   Continua rodando no navegador com sincronização em tempo real, sem precisar instalar programa.
                 </p>
               </div>
-              <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={triggerInstallApp}>
-                <MonitorDown className="h-3.5 w-3.5" />
-                {installPrompt ? "Instalar App (ícone próprio na barra)" : "Fixar como App (ícone próprio na barra)"}
-              </Button>
+              {installPrompt ? (
+                <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={triggerInstallApp}>
+                  <MonitorDown className="h-3.5 w-3.5" />
+                  Instalar App (fixar na barra de tarefas)
+                </Button>
+              ) : (
+                <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={downloadAppLauncher}>
+                  <MonitorDown className="h-3.5 w-3.5" />
+                  Baixar Atalho App Windows (.cmd)
+                </Button>
+              )}
               <Button type="button" size="sm" variant="outline" className="w-full justify-start gap-2 text-xs" onClick={openStandaloneWindow}>
                 <ExternalLink className="h-3.5 w-3.5" />
                 Abrir em janela separada agora
               </Button>
+              {installPrompt && (
+                <Button type="button" size="sm" variant="ghost" className="w-full justify-start gap-2 text-xs" onClick={downloadAppLauncher}>
+                  <MonitorDown className="h-3.5 w-3.5" />
+                  Baixar Atalho App Windows (.cmd)
+                </Button>
+              )}
               <p className="text-[10px] leading-snug text-muted-foreground">
-                Para ter ícone próprio fixável na barra de tarefas do Windows, use <b>Instalar App</b> (ou menu do navegador → <i>Instalar ProjectHub</i>).
+                O atalho abre o ProjectHub como aplicativo dedicado (sem barra de navegador) e pode ser fixado na barra de tarefas.
               </p>
             </PopoverContent>
           </Popover>
