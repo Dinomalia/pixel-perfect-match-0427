@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, ExternalLink, FileSpreadsheet, Home, LayoutGrid, Trash2, ShieldAlert, ChevronRight, Layers, Loader2, MessageSquare, MonitorDown, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { AppWindow, BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, LayoutGrid, Trash2, ShieldAlert, ChevronRight, Layers, Loader2, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,29 +106,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
       localStorage.setItem(ME_KEY, id);
     } catch {}
   };
-  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
-  const [appMenuOpen, setAppMenuOpen] = useState(false);
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
-    };
-    window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
-  }, []);
-
-  const openStandaloneWindow = async () => {
-    setAppMenuOpen(false);
-    if (installPrompt) {
-      await installPrompt.prompt();
-      const res = await installPrompt.userChoice;
-      if (res.outcome === "accepted") {
-        setInstallPrompt(null);
-        toast.success("App criado! Abra pelo atalho para usar em janela própria com ícone na barra de tarefas.");
-        return;
-      }
-    }
+  const openStandaloneWindow = () => {
     const w = Math.min(1440, window.screen.availWidth - 40);
     const h = Math.min(900, window.screen.availHeight - 40);
     const win = window.open(
@@ -139,46 +117,8 @@ function App({ onLogout }: { onLogout?: () => void }) {
     if (!win) {
       toast.error("O navegador bloqueou a nova janela. Permita popups para abrir em janela separada.");
     } else {
-      toast.info("Janela separada aberta! Para ter ícone próprio fixável na barra de tarefas, use o menu do navegador → Instalar ProjectHub.");
+      toast.success("ProjectHub aberto em outra janela!");
     }
-  };
-
-  const downloadAppLauncher = () => {
-    setAppMenuOpen(false);
-    const url = window.location.origin;
-    const bat = [
-      "@echo off",
-      `set "APP_URL=${url}"`,
-      `where msedge >nul 2>&1 && (start "" msedge --app="%APP_URL%" & exit /b)`,
-      `if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" & exit /b)`,
-      `if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" & exit /b)`,
-      `if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" & exit /b)`,
-      `if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" & exit /b)`,
-      `start "" "%APP_URL%"`,
-    ].join("\r\n");
-    const blob = new Blob([bat], { type: "text/plain;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "ProjectHub-App.cmd";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast.success("Atalho ProjectHub-App.cmd baixado! Abra ele para rodar como App em janela própria.");
-  };
-
-  const triggerInstallApp = async () => {
-    setAppMenuOpen(false);
-    if (installPrompt) {
-      await installPrompt.prompt();
-      const res = await installPrompt.userChoice;
-      if (res.outcome === "accepted") {
-        setInstallPrompt(null);
-        toast.success("Atalho criado! Você pode abrir o ProjectHub direto em janela própria.");
-      }
-      return;
-    }
-    toast.info("No menu do navegador (⋮ ou ⚙), escolha 'Instalar aplicativo' ou 'Adicionar à Tela de Início' para criar um atalho de janela.");
   };
   const me = selectedMe && people.some((p) => p.id === selectedMe) ? selectedMe : (people[0]?.id ?? "p1");
   const [groupBy, setGroupBy] = useState<GroupBy>("person");
@@ -651,45 +591,15 @@ function App({ onLogout }: { onLogout?: () => void }) {
               )}
             </PopoverContent>
           </Popover>
-          <Popover open={appMenuOpen} onOpenChange={setAppMenuOpen}>
-            <PopoverTrigger asChild>
-              <Button variant="secondary" size="sm" title="Usar em outra janela (modo App)" className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25">
-                <AppWindow className="mr-1.5 h-4 w-4" />Janela App
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 space-y-2 p-3">
-              <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-foreground">Usar em janela separada</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Continua rodando no navegador com sincronização em tempo real, sem precisar instalar programa.
-                </p>
-              </div>
-              {installPrompt ? (
-                <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={triggerInstallApp}>
-                  <MonitorDown className="h-3.5 w-3.5" />
-                  Instalar App (fixar na barra de tarefas)
-                </Button>
-              ) : (
-                <Button type="button" size="sm" className="w-full justify-start gap-2 text-xs" onClick={downloadAppLauncher}>
-                  <MonitorDown className="h-3.5 w-3.5" />
-                  Baixar Atalho App Windows (.cmd)
-                </Button>
-              )}
-              <Button type="button" size="sm" variant="outline" className="w-full justify-start gap-2 text-xs" onClick={openStandaloneWindow}>
-                <ExternalLink className="h-3.5 w-3.5" />
-                Abrir em janela separada agora
-              </Button>
-              {installPrompt && (
-                <Button type="button" size="sm" variant="ghost" className="w-full justify-start gap-2 text-xs" onClick={downloadAppLauncher}>
-                  <MonitorDown className="h-3.5 w-3.5" />
-                  Baixar Atalho App Windows (.cmd)
-                </Button>
-              )}
-              <p className="text-[10px] leading-snug text-muted-foreground">
-                O atalho abre o ProjectHub como aplicativo dedicado (sem barra de navegador) e pode ser fixado na barra de tarefas.
-              </p>
-            </PopoverContent>
-          </Popover>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={openStandaloneWindow}
+            title="Abrir ProjectHub em outra janela sincronizada"
+            className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25"
+          >
+            <AppWindow className="mr-1.5 h-4 w-4" />Outra Janela
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)} className="bg-navy-foreground/15 text-navy-foreground hover:bg-navy-foreground/25">
             <Upload className="mr-1.5 h-4 w-4" />Importar Planner
           </Button>
