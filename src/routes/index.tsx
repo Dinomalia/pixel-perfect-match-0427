@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, Trash2, ShieldAlert, ChevronRight, Layers, Loader2, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, CheckCircle2, Clock, Copy, FileSpreadsheet, Home, LayoutGrid, Trash2, ShieldAlert, ChevronRight, Layers, Loader2, MessageSquare, RotateCcw, SlidersHorizontal, Square, Upload, UserPlus, KanbanSquare, LogOut, Plus, Search, X } from "lucide-react";
 import { TimelineView } from "@/components/planner/Timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,7 @@ import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
 import { CronosView } from "@/components/planner/CronosView";
+import { AppsView } from "@/components/apps/AppsView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
 import { copyPath } from "@/components/planner/Shared";
@@ -82,7 +83,7 @@ export const Route = createFileRoute("/")({
   component: IndexPage,
 });
 
-type View = "home" | "kanban" | "dashboard" | "timeline" | "cronos" | "trash";
+type View = "home" | "kanban" | "dashboard" | "timeline" | "cronos" | "apps" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
@@ -250,6 +251,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <TabsTrigger value="dashboard" className="nav-tab"><BarChart3 className="mr-1.5 h-4 w-4" />Dashboard</TabsTrigger>
               <TabsTrigger value="timeline" className="nav-tab"><CalendarDays className="mr-1.5 h-4 w-4" />Cronograma</TabsTrigger>
               <TabsTrigger value="cronos" className="nav-tab"><Clock className="mr-1.5 h-4 w-4" />Cronos</TabsTrigger>
+              <TabsTrigger value="apps" className="nav-tab"><LayoutGrid className="mr-1.5 h-4 w-4" />Apps</TabsTrigger>
               <TabsTrigger value="trash" className="nav-tab"><Trash2 className="mr-1.5 h-4 w-4" />Lixeira{trash.length > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{trash.length}</span>}</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -697,6 +699,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
         {view === "dashboard" && <DashboardView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
         {view === "cronos" && <CronosView />}
+        {view === "apps" && <AppsView />}
         {view === "trash" && <TrashView />}
       </main>
       <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} currentPersonId={me} />
