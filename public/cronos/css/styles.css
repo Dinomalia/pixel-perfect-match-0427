@@ -1,0 +1,1627 @@
+/* =============================================================================
+ * styles.css — Design system corporativo do iN Supplier.
+ *
+ * Organização:
+ *   1. Tokens (light/dark)   5. Formulários
+ *   2. Reset e base          6. Tabelas
+ *   3. Layout / abas         7. KPIs, gráficos e prazos
+ *   4. Componentes           8. Modais, toasts, utilitários e responsivo
+ * =========================================================================== */
+
+/* ============================================================
+ * 1. TOKENS
+ * ========================================================== */
+:root {
+  /* Superfícies */
+  --bg:            #f4f6fa;
+  --bg-elev:       #ffffff;
+  --bg-sunken:     #eef1f7;
+  --bg-hover:      #f1f5f9;
+  --header-bg:     #0f172a;
+  --header-fg:     #e2e8f0;
+
+  /* Texto */
+  --fg:            #0f172a;
+  --fg-muted:      #64748b;
+  --fg-subtle:     #94a3b8;
+  --fg-invert:     #ffffff;
+
+  /* Bordas */
+  --border:        #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* -------------------------------------------------------------------
+   * Identidade visual SANDECH
+   * O vermelho da marca é usado APENAS como chrome (cabeçalho, aba ativa,
+   * botão primário, foco, filetes). Ele nunca entra na área dos gráficos:
+   * fica a ΔE 8–14 do laranja das séries, abaixo do piso de 15, e seria
+   * confundido com uma série de dados.
+   * ----------------------------------------------------------------- */
+  /* Valores AMOSTRADOS dos pixels da logo SANDECH anterior (marca vermelha em
+     faixas) — não estimados. As faixas iam de #8e282c a #eb3236, e #c82e32 é o
+     meio do gradiente. A logo atual é monocromática branca, então estes tons
+     seguem sendo a referência de identidade da marca. */
+  --sandech-red:       #c82e32;   /* tom principal — 5,39:1 no branco */
+  --sandech-red-light: #eb3236;   /* faixa mais clara da logo */
+  --sandech-red-dark:  #8e282c;   /* faixa mais escura da logo */
+  --sandech-red-ink:   #aa2c32;   /* texto sobre fundo claro — 6,74:1 */
+  --sandech-grafite:   #373435;   /* cinza exato do wordmark "sandech" */
+
+  /* Marca / semântica */
+  --brand:         #c82e32;
+  --brand-hover:   #8e282c;
+  --brand-soft:    #fdf2f2;
+  --brand-ring:    rgba(200, 46, 50, .18);
+
+  /* Botao de confirmacao secundario: solido neutro, texto branco.
+     Branco sobre #334155 = 10,4:1. Nao usa vermelho (que e marca/risco) nem
+     os matizes das series dos graficos. */
+  --btn-2:         #334155;
+  --btn-2-hover:   #1e293b;
+
+  /* Séries de dados (marcas dos gráficos) — paleta categórica validada:
+     slots 1-3 aprovados em todos os testes (banda de luminosidade, croma,
+     separação sob protanopia/deuteranopia e visão normal) contra as duas
+     superfícies reais desta aplicação. NÃO trocar sem revalidar. */
+  --eng:           #2a78d6;   /* slot 1 — azul   */
+  --forn:          #eb6834;   /* slot 2 — laranja */
+  --cli:           #1baf7a;   /* slot 3 — verde-água */
+
+  /* Versões "tinta": mesmas identidades com contraste de TEXTO (>= 4.5:1).
+     Usadas em chips e rótulos; as marcas dos gráficos usam os tokens acima. */
+  --eng-ink:       #1c5cab;
+  --forn-ink:      #b34a17;
+  --cli-ink:       #0f7a55;
+
+  /* Balde "Bloqueado": cinza SEM matiz, de proposito. Nao e uma serie
+     categorica -- e a marca de tempo sem dono. */
+  --bloq:          #8a94a6;
+
+  --ok:            #059669;
+  --ok-soft:       #ecfdf5;
+  --warn:          #d97706;
+  --warn-soft:     #fffbeb;
+  --danger:        #dc2626;
+  --danger-soft:   #fef2f2;
+  --patec:         #0284c7;
+  --adf:           #4f46e5;
+
+  /* Elevação */
+  --shadow-sm:  0 1px 2px rgba(15, 23, 42, .06);
+  --shadow:     0 1px 3px rgba(15, 23, 42, .08), 0 8px 24px -12px rgba(15, 23, 42, .18);
+  --shadow-lg:  0 24px 48px -16px rgba(15, 23, 42, .28);
+
+  /* Métricas */
+  --radius:     10px;
+  --radius-sm:  6px;
+  --radius-lg:  16px;
+  --gap:        16px;
+  --maxw:       1600px;
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+
+html[data-tema="dark"] {
+  --bg:            #0b1220;
+  --bg-elev:       #131c2e;
+  --bg-sunken:     #0f172a;
+  --bg-hover:      #1c2740;
+  --header-bg:     #060b16;
+  --header-fg:     #e2e8f0;
+
+  --fg:            #e8edf7;
+  --fg-muted:      #94a3b8;
+  --fg-subtle:     #64748b;
+
+  --border:        #24314b;
+  --border-strong: #35476b;
+
+  /* Identidade SANDECH — passo mais claro do vermelho, exigido pela
+     superfície escura (o #c8202a fica em 3,0:1 e não serve para texto). */
+  --sandech-red:       #ef4d51;   /* 4,74:1 no card escuro */
+  --sandech-red-light: #f4696c;
+  --sandech-red-dark:  #c82e32;
+  --sandech-red-ink:   #f77b7d;
+  --sandech-grafite:   #cbd5e1;
+
+  --brand:         #ef4d51;
+  --brand-hover:   #f4696c;
+  --brand-soft:    #2a1315;
+  --brand-ring:    rgba(239, 77, 81, .24);
+
+  /* Na superficie escura o slate-700 quase somia no fundo; o passo mais
+     claro mantem o botao visivel e o branco em 6,5:1. */
+  --btn-2:         #485872;
+  --btn-2-hover:   #5a6b86;
+
+  /* Séries: os mesmos três matizes reescalonados para a superfície escura
+     (não é um "flip" automático do modo claro — foi validado como conjunto). */
+  --eng:           #3987e5;
+  --forn:          #d95926;
+  --cli:           #199e70;
+
+  --eng-ink:       #86b6ef;
+  --forn-ink:      #f0906a;
+  --cli-ink:       #4fd1a5;
+  --bloq:          #7c8aa3;
+
+  --ok:            #34d399;
+  --ok-soft:       #0d2b22;
+  --warn:          #fbbf24;
+  --warn-soft:     #2b2410;
+  --danger:        #f87171;
+  --danger-soft:   #2c1517;
+  --patec:         #38bdf8;
+  --adf:           #818cf8;
+
+  --shadow-sm:  0 1px 2px rgba(0, 0, 0, .4);
+  --shadow:     0 1px 3px rgba(0, 0, 0, .5), 0 12px 28px -14px rgba(0, 0, 0, .7);
+  --shadow-lg:  0 24px 56px -18px rgba(0, 0, 0, .8);
+}
+
+/* ============================================================
+ * 2. RESET E BASE
+ * ========================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color .2s ease, color .2s ease;
+}
+
+h1, h2, h3, h4 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0; }
+svg { width: 18px; height: 18px; flex: none; }
+
+.muted   { color: var(--fg-muted); }
+.small   { font-size: 12px; }
+.num     { text-align: right; font-variant-numeric: tabular-nums; }
+.req     { color: var(--danger); font-weight: 700; }
+.is-hidden { display: none !important; }
+
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 99px;
+  border: 3px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--sandech-red); }
+
+::selection { background: var(--brand-ring); color: var(--fg); }
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ============================================================
+ * 3. LAYOUT / ABAS
+ * ========================================================== */
+.app-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 13px 28px 16px;
+  background: var(--header-bg);
+  color: var(--header-fg);
+}
+
+/* Assinatura da marca: filete que repete o gradiente das faixas da logo. */
+.app-header::after {
+  content: '';
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg,
+    var(--sandech-red-dark) 0%,
+    var(--sandech-red) 45%,
+    var(--sandech-red-light) 100%);
+}
+
+.app-header__brand { display: flex; align-items: center; gap: 16px; }
+
+/* Placa clara para a logo: o wordmark "sandech" é grafite e sumiria sobre o
+   cabeçalho escuro. A placa resolve com um único arquivo, sem precisar de
+   uma versão da logo para fundo escuro. */
+/* A logo e traco BRANCO sobre transparencia, desenhada para fundo escuro --
+   por isso ela vai direto sobre o cabecalho, sem placa. A versao anterior era
+   grafite e exigia uma placa clara; colocar a nova sobre branco a apagaria. */
+.brand-plate {
+  display: grid;
+  place-items: center;
+}
+.brand-plate img {
+  height: 52px; width: auto; display: block;
+  /* O traco e fino: um brilho suave garante leitura sobre o azul do topo. */
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55));
+}
+
+/* Fallback caso assets/SANDECH-iN-Logo.png ainda não exista: nada de ícone
+   de imagem quebrada no cabeçalho. */
+.brand-plate .brand-fallback { display: none; }
+.brand-plate.sem-logo { background: transparent; box-shadow: none; padding: 0; }
+.brand-plate.sem-logo img { display: none; }
+.brand-plate.sem-logo .brand-fallback {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 16px; font-weight: 800; letter-spacing: .13em;
+  text-transform: uppercase; color: #fff;
+}
+.brand-plate.sem-logo .brand-fallback::before {
+  content: '';
+  width: 26px; height: 31px;
+  background: linear-gradient(155deg, var(--sandech-red-light), var(--sandech-red-dark));
+  clip-path: polygon(50% 0, 100% 26%, 100% 74%, 50% 100%, 0 74%, 0 26%);
+}
+
+.brand-divisor {
+  width: 1px; height: 40px;
+  background: rgba(255, 255, 255, .16);
+}
+
+.app-header h1 { font-size: 17px; letter-spacing: -.02em; }
+.app-header p  { font-size: 12px; color: #94a3b8; }
+
+.app-header__actions { display: flex; align-items: center; gap: 8px; }
+.app-header .btn--ghost { color: #cbd5e1; border-color: rgba(255, 255, 255, .14); }
+.app-header .btn--ghost:hover { background: rgba(255, 255, 255, .09); color: #fff; }
+
+/* Ícone de tema: mostra apenas o relevante */
+html[data-tema="light"] .ico-lua,
+html[data-tema="dark"]  .ico-sol { display: none; }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 28px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 40;
+  overflow-x: auto;
+}
+
+.tabs__btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 14px 18px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit; font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background-color .15s;
+}
+.tabs__btn:hover { color: var(--fg); background: var(--bg-hover); }
+.tabs__btn.is-active { color: var(--brand); border-bottom-color: var(--brand); }
+.tabs__btn svg { width: 16px; height: 16px; }
+
+.app-main { max-width: var(--maxw); margin: 0 auto; padding: 24px 28px 64px; }
+
+.panel { display: none; animation: fade .18s ease; }
+.panel.is-active { display: block; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.panel__head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: var(--gap); flex-wrap: wrap; margin-bottom: 18px;
+}
+/* Filete vermelho curto acima do título de cada aba. */
+.panel__head h2 {
+  position: relative;
+  font-size: 21px;
+  padding-top: 11px;
+}
+.panel__head h2::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 34px; height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--sandech-red), var(--sandech-red-light));
+}
+.panel__head p  { font-size: 13px; margin-top: 2px; }
+.panel__head-actions { display: flex; gap: 8px; }
+
+/* ============================================================
+ * 4. COMPONENTES
+ * ========================================================== */
+.card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+}
+.card--flush { padding: 0; overflow: hidden; }
+.card--filtros { padding: 16px; margin-bottom: 16px; }
+.card--sticky { position: sticky; top: 74px; align-self: start; max-height: calc(100vh - 100px); overflow-y: auto; }
+
+.card__title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--fg-muted);
+  margin-bottom: 4px;
+}
+.card__title svg { width: 15px; height: 15px; color: var(--sandech-red); }
+
+/* --- Botões --- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 15px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font: inherit; font-weight: 550; font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s, border-color .15s, color .15s, transform .06s;
+}
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 15px; height: 15px; }
+
+.btn--primary { background: var(--brand); color: #fff; box-shadow: 0 1px 2px rgba(160, 23, 34, .32); }
+.btn--primary:hover { background: var(--brand-hover); }
+
+/* Botão de confirmação secundário.
+   Era vermelho-claro com texto vermelho — e um botão de confirmar em vermelho
+   sobre vermelho é lido como erro, exatamente o oposto do que ele faz. A regra
+   da marca é clara: vermelho sinaliza MARCA ou RISCO, nunca ação corriqueira.
+   Então ele virou um sólido neutro com texto branco: continua claramente um
+   botão, continua subordinado ao primário (que é o vermelho da marca), e não
+   toma emprestada nenhuma cor das séries dos gráficos. */
+.btn--secondary {
+  background: var(--btn-2);
+  color: #fff;
+  border-color: transparent;
+}
+.btn--secondary:hover { background: var(--btn-2-hover); }
+.btn--secondary svg { color: #fff; }
+
+.btn--ghost { background: transparent; border-color: var(--border-strong); color: var(--fg-muted); }
+.btn--ghost:hover { background: var(--bg-hover); color: var(--fg); }
+
+.btn--danger { background: var(--danger); color: #fff; }
+.btn--danger:hover { filter: brightness(.92); }
+
+.btn--danger-ghost { background: transparent; border-color: var(--border-strong); color: var(--danger); }
+.btn--danger-ghost:hover { background: var(--danger-soft); border-color: var(--danger); }
+
+.btn--sm { padding: 7px 11px; font-size: 12px; }
+.btn--icon { padding: 8px; width: 34px; height: 34px; }
+.btn--icon svg { width: 17px; height: 17px; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* --- Segmented control --- */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.segmented__btn {
+  padding: 8px 16px;
+  border: 0; border-radius: 7px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit; font-weight: 550; font-size: 13px;
+  cursor: pointer;
+  transition: background-color .15s, color .15s, box-shadow .15s;
+}
+.segmented__btn:hover { color: var(--fg); }
+.segmented__btn.is-active {
+  background: var(--bg-elev);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+}
+.segmented--fase { margin-bottom: 16px; }
+.segmented--fase .segmented__btn.is-active[data-fase="PATEC"] { color: var(--patec); }
+.segmented--fase .segmented__btn.is-active[data-fase="ADF"]   { color: var(--adf); }
+
+/* --- Chips e badges --- */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 11.5px; font-weight: 600;
+  white-space: nowrap;
+}
+.chip--muted   { background: rgba(148, 163, 184, .18); color: var(--fg-muted); }
+.chip--patec   { background: rgba(2, 132, 199, .14);   color: var(--patec); }
+.chip--adf     { background: rgba(79, 70, 229, .14);   color: var(--adf); }
+.chip--eng     { background: rgba(42, 120, 214, .14);  color: var(--eng-ink); }
+.chip--forn    { background: rgba(235, 104, 52, .14);  color: var(--forn-ink); }
+.chip--cli     { background: rgba(27, 175, 122, .16);  color: var(--cli-ink); }
+.chip--ok      { background: rgba(5, 150, 105, .14);   color: var(--ok); }
+.chip--warn    { background: rgba(217, 119, 6, .16);   color: var(--warn); }
+
+/* "Atrasado" é o único chip com preenchimento sólido. O vermelho da marca
+   ficou a ΔE 1,7 do vermelho de perigo — praticamente a mesma cor — então
+   quem separa os dois aqui é o PESO, não o matiz: a marca só aparece em
+   filetes finos e botões de ação; o atraso vem cheio, em texto branco e
+   sempre acompanhado do número de dias. */
+.chip--danger  { background: var(--danger); color: #fff; font-weight: 650; }
+/* No tema escuro o --danger é um vermelho claro: o texto precisa ser escuro. */
+html[data-tema="dark"] .chip--danger { color: #1a0a0b; }
+
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.dot--eng  { background: var(--eng); }
+.dot--forn { background: var(--forn); }
+.dot--cli  { background: var(--cli); }
+
+/* --- Alertas --- */
+.alert {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid;
+  font-size: 12.5px;
+  margin-top: 14px;
+}
+.alert--warn   { background: var(--warn-soft);   border-color: var(--warn);   color: var(--warn); }
+.alert--danger { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.alert ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* ============================================================
+ * 5. FORMULÁRIOS
+ * ========================================================== */
+.grid-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: var(--gap);
+  align-items: start;
+}
+
+.fieldset { border: 0; padding: 0; margin: 0 0 22px; }
+.fieldset > legend {
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 0 12px;
+  font-size: 11.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .08em;
+  color: var(--fg-subtle);
+  width: 100%;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.fieldset > legend::before {
+  content: '';
+  width: 3px; height: 12px; flex: none;
+  border-radius: 2px;
+  background: var(--sandech-red);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field--full { grid-column: 1 / -1; }
+.field--btn { justify-content: flex-end; }
+
+.field > label {
+  font-size: 12px; font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.field input[type="text"],
+.field input[type="date"],
+.field input[type="number"],
+.field input[type="search"],
+.field select,
+.field textarea,
+.modal input[type="text"],
+.modal input[type="number"],
+.modal select,
+.modal textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: inherit; font-size: 13px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.field textarea, .modal textarea { resize: vertical; font-family: var(--font); }
+
+.field input:hover, .field select:hover, .field textarea:hover { border-color: var(--fg-subtle); }
+.field input:focus, .field select:focus, .field textarea:focus,
+.modal input:focus, .modal select:focus, .modal textarea:focus {
+  outline: 0;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.field input.is-erro { border-color: var(--danger); }
+
+/* Campos que aplicam UPPERCASE automático */
+.field input[data-uppercase] { text-transform: uppercase; }
+
+html[data-tema="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1) opacity(.65); }
+
+.hint { font-size: 11.5px; color: var(--fg-subtle); line-height: 1.4; }
+
+.switch { display: flex; align-items: center; gap: 9px; font-size: 13px; margin: 10px 0 4px; cursor: pointer; }
+.switch input { width: 16px; height: 16px; accent-color: var(--brand); cursor: pointer; }
+
+.form-erros {
+  padding: 12px 14px;
+  background: var(--danger-soft);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  font-size: 12.5px;
+  margin-bottom: 16px;
+}
+.form-erros ul { margin: 6px 0 0; padding-left: 18px; }
+
+.form-actions {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+/* --- Prévia de cálculo --- */
+.preview-list { margin: 14px 0 0; border-top: 1px solid var(--border); }
+.preview-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.preview-row__label { flex: 1; color: var(--fg-muted); }
+.preview-row__value { font-weight: 650; font-variant-numeric: tabular-nums; }
+.preview-row--total { border-bottom: 0; padding-top: 13px; font-size: 14px; }
+.preview-row--total .preview-row__label { color: var(--fg); font-weight: 600; }
+.preview-row--total .preview-row__value { font-size: 17px; color: var(--brand); }
+
+.preview-block { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+.preview-block h4 {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--fg-subtle); margin-bottom: 10px;
+}
+
+.kv { margin: 0; display: grid; gap: 8px; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.kv dt { color: var(--fg-muted); }
+.kv dd { margin: 0; font-weight: 600; text-align: right; }
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li {
+  position: relative;
+  padding: 0 0 12px 20px;
+  border-left: 2px solid var(--border);
+  font-size: 12px;
+}
+.timeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline li::before {
+  content: ''; position: absolute; left: -6px; top: 3px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg-elev); border: 2px solid var(--border-strong);
+}
+.timeline li.is-atual::before { border-color: var(--brand); background: var(--brand); }
+.timeline strong { display: block; font-size: 12.5px; }
+.timeline span { color: var(--fg-muted); }
+
+/* ============================================================
+ * 6. TABELAS
+ * ========================================================== */
+.table-meta {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  background: var(--bg-elev);
+}
+
+.table-wrap { overflow-x: auto; max-height: 68vh; overflow-y: auto; }
+
+.data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+
+.data-table thead th {
+  position: sticky; top: 0; z-index: 2;
+  padding: 10px 12px;
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--border-strong);
+  text-align: left;
+  font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .05em;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.data-table thead th.col-acoes { cursor: default; }
+.data-table thead th:hover:not(.col-acoes) { color: var(--fg); }
+.data-table thead th.num { text-align: right; }
+.data-table thead th[data-dir]::after {
+  content: '▲'; font-size: 8px; margin-left: 5px; color: var(--brand);
+}
+.data-table thead th[data-dir="desc"]::after { content: '▼'; }
+
+.data-table tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  color: var(--fg);
+}
+.data-table tbody tr { cursor: pointer; transition: background-color .12s; }
+.data-table tbody tr:hover { background: var(--bg-hover); }
+.data-table tbody tr.is-atrasado td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+.data-table tbody tr.is-aberto  { font-weight: 500; }
+
+.data-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table td.col-acoes { white-space: nowrap; }
+.data-table .cel-strong { font-weight: 600; }
+/* "Em curso" usa o azul da série Engenharia, não o vermelho da marca:
+   vermelho aqui seria lido como erro, e não é. */
+.data-table .cel-aberto { color: var(--eng-ink); font-weight: 650; }
+.data-table .cel-aberto-forn { color: var(--forn-ink); font-weight: 650; }
+.data-table .cel-vazio  { color: var(--fg-subtle); }
+
+.row-actions { display: flex; gap: 4px; }
+.row-actions button {
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-elev);
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: color .12s, border-color .12s, background-color .12s;
+}
+.row-actions button svg { width: 13px; height: 13px; }
+.row-actions button:hover { color: var(--brand); border-color: var(--brand); }
+.row-actions button.act-excluir:hover { color: var(--danger); border-color: var(--danger); }
+
+.empty { padding: 48px 24px; text-align: center; }
+.empty p + p { margin-top: 6px; }
+
+/* ============================================================
+ * 7. KPIs, PRAZOS E GRÁFICOS
+ * ========================================================== */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+.kpi-grid--wide { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+
+.kpi {
+  display: flex; align-items: center; gap: 14px;
+  padding: 18px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  border-top: 3px solid var(--border-strong);
+}
+.kpi--eng  { border-top-color: var(--eng); }
+.kpi--forn { border-top-color: var(--forn); }
+.kpi--cli  { border-top-color: var(--cli); }
+.kpi--ok   { border-top-color: var(--ok); }
+
+.kpi__icon {
+  width: 42px; height: 42px; flex: none;
+  display: grid; place-items: center;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
+}
+.kpi--eng  .kpi__icon { background: rgba(42, 120, 214, .12); color: var(--eng-ink); }
+.kpi--forn .kpi__icon { background: rgba(235, 104, 52, .12); color: var(--forn-ink); }
+.kpi--cli  .kpi__icon { background: rgba(27, 175, 122, .14); color: var(--cli-ink); }
+.kpi--ok   .kpi__icon { background: rgba(5, 150, 105, .12);  color: var(--ok); }
+
+.kpi__body { display: flex; flex-direction: column; min-width: 0; }
+.kpi__label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-muted); }
+.kpi__value { font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+.kpi__sub   { font-size: 11.5px; color: var(--fg-subtle); }
+
+/* --- Card de prazo --- */
+.card--prazo .prazo-linha {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.card--prazo .prazo-linha:last-of-type { border-bottom: 0; }
+.card--prazo .prazo-linha dt { color: var(--fg-muted); }
+.card--prazo .prazo-linha dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.prazo-destaque {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px; margin: 12px 0;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.prazo-destaque strong { font-size: 24px; line-height: 1; font-weight: 700; }
+.prazo-destaque.is-atrasado  { background: var(--danger-soft); color: var(--danger); }
+.prazo-destaque.is-atencao   { background: var(--warn-soft);   color: var(--warn); }
+.prazo-destaque.is-no-prazo  { background: var(--ok-soft);     color: var(--ok); }
+.prazo-destaque.is-concluido { background: var(--ok-soft);     color: var(--ok); }
+.prazo-destaque small { display: block; font-size: 11.5px; opacity: .85; font-weight: 500; }
+
+.progress {
+  height: 8px; border-radius: 99px;
+  background: var(--bg-sunken);
+  overflow: hidden; margin: 6px 0 4px;
+}
+.progress__fill { height: 100%; border-radius: 99px; transition: width .35s ease; background: var(--ok); }
+.progress__fill.is-atencao  { background: var(--warn); }
+.progress__fill.is-atrasado { background: var(--danger); }
+
+.prazo-mini {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin: 12px 0 4px;
+}
+.prazo-mini > div {
+  padding: 10px; border-radius: var(--radius-sm);
+  background: var(--bg-sunken); text-align: center;
+}
+.prazo-mini strong { display: block; font-size: 20px; line-height: 1.2; }
+.prazo-mini span { font-size: 11px; color: var(--fg-muted); }
+.prazo-mini .v-danger { color: var(--danger); }
+.prazo-mini .v-warn   { color: var(--warn); }
+.prazo-mini .v-ok     { color: var(--ok); }
+
+/* --- SLA total --- */
+.sla-total { display: flex; align-items: baseline; gap: 9px; margin: 8px 0 14px; flex-wrap: wrap; }
+.sla-total strong { font-size: 36px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
+.sla-total span { font-size: 12.5px; }
+
+.stacked-bar {
+  display: flex; height: 12px;
+  border-radius: 99px; overflow: hidden;
+  background: var(--bg-sunken);
+}
+.stacked-bar > span { display: block; height: 100%; transition: width .35s ease; }
+
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0 0; padding: 0; }
+.legend li { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.legend b { font-variant-numeric: tabular-nums; }
+.legend .legend__pct { color: var(--fg-subtle); }
+
+/* --- Gráficos --- */
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+/* Item de grid tem min-width:auto por padrão, então um conteúdo largo (a
+   tabela do cartão de gargalos) empurraria o cartão para além da tela. */
+.chart-grid > * { min-width: 0; }
+.chart-card--full { grid-column: 1 / -1; }
+.chart-box { position: relative; height: 300px; margin-top: 14px; }
+.chart-box--tall { height: 380px; }
+.chart-box canvas { max-width: 100%; }
+
+.chart-empty {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  text-align: center; color: var(--fg-subtle); font-size: 13px;
+  padding: 20px;
+}
+
+/* ============================================================
+ * 8. MODAIS, TOASTS E RESPONSIVO
+ * ========================================================== */
+.modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; }
+.modal[hidden] { display: none; }
+
+.modal__backdrop {
+  position: absolute; inset: 0;
+  background: rgba(15, 23, 42, .55);
+  backdrop-filter: blur(3px);
+  animation: fade .15s ease;
+}
+
+.modal__box {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--sandech-red);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: pop .18s cubic-bezier(.2, .9, .3, 1.2);
+}
+.modal--sm .modal__box { width: min(440px, 100%); }
+@keyframes pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
+
+.modal__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 18px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.modal__head h3 { font-size: 16px; }
+.modal__head .btn--icon { font-size: 22px; line-height: 1; color: var(--fg-muted); }
+
+.modal__body { padding: 22px; overflow-y: auto; }
+.modal__foot {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sunken);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.botoes-linha { display: flex; flex-wrap: wrap; gap: 9px; }
+
+/* --- Detalhe --- */
+.detalhe-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px; margin-bottom: 20px;
+}
+.detalhe-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.detalhe-item span {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--fg-subtle);
+}
+.detalhe-item strong { font-size: 13.5px; font-weight: 600; word-break: break-word; }
+
+.detalhe-sec {
+  margin-top: 18px; padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.detalhe-sec h4 {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--fg-subtle); margin-bottom: 12px;
+}
+.detalhe-just {
+  white-space: pre-wrap;
+  font-family: var(--mono); font-size: 12.5px;
+  padding: 12px; border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+}
+
+/* --- Toasts --- */
+.toasts {
+  position: fixed; right: 20px; bottom: 20px; z-index: 200;
+  display: flex; flex-direction: column; gap: 10px;
+  max-width: min(400px, calc(100vw - 40px));
+}
+.toast {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 13px 15px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--fg-subtle);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  animation: slide .2s cubic-bezier(.2, .9, .3, 1.2);
+}
+.toast--ok   { border-left-color: var(--ok); }
+.toast--erro { border-left-color: var(--danger); }
+.toast--warn { border-left-color: var(--warn); }
+.toast strong { display: block; margin-bottom: 2px; }
+.toast p { color: var(--fg-muted); font-size: 12.5px; }
+.toast.is-saindo { opacity: 0; transform: translateX(20px); transition: opacity .2s, transform .2s; }
+@keyframes slide { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+
+/* --- Responsivo --- */
+@media (max-width: 1180px) {
+  .grid-form { grid-template-columns: 1fr; }
+  .card--sticky { position: static; max-height: none; }
+  .kpi-grid--wide { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .app-header { padding: 11px 16px 14px; flex-wrap: wrap; }
+  .app-header__actions .btn--ghost span { display: none; }
+  .app-header__actions .btn--ghost { padding: 8px; }
+  .app-header__brand { gap: 11px; }
+  .app-header__brand p { display: none; }
+  .brand-divisor { display: none; }
+  .brand-plate { padding: 5px 10px; }
+  .brand-plate img { height: 40px; }
+  .tabs { padding: 0 12px; }
+  .tabs__btn { padding: 12px 12px; font-size: 13px; }
+  .app-main { padding: 18px 14px 48px; }
+  .chart-grid { grid-template-columns: 1fr; }
+  .chart-box { height: 260px; }
+  .modal { padding: 12px; }
+  .modal__foot { flex-wrap: wrap; }
+  .segmented { width: 100%; }
+  .segmented__btn { flex: 1; padding: 8px 6px; font-size: 12px; }
+}
+
+/* ============================================================
+ * 9. DISCIPLINAS DA ENGENHARIA (rateio interno)
+ * ========================================================== */
+
+/* --- Editor de rateio (usado no formulário e no drill-down) --- */
+.disc-editor { display: flex; flex-direction: column; gap: 12px; }
+
+.disc-linhas { display: flex; flex-direction: column; gap: 8px; }
+
+.disc-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.disc-linha input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: inherit; font-size: 13px;
+}
+.disc-linha input:focus {
+  outline: 0;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.disc-linha .disc-nome { text-transform: uppercase; }
+.disc-linha .disc-dias { text-align: right; font-variant-numeric: tabular-nums; }
+.disc-linha .disc-un { font-size: 12px; color: var(--fg-subtle); }
+.disc-linha input:disabled { opacity: .5; cursor: not-allowed; }
+
+.disc-remover {
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-elev);
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+.disc-remover svg { width: 13px; height: 13px; }
+.disc-remover:hover { color: var(--danger); border-color: var(--danger); }
+
+.disc-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.disc-resumo {
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.disc-resumo__topo {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-bottom: 8px;
+}
+.disc-resumo__rot { font-size: 12px; color: var(--fg-muted); }
+.disc-resumo__val { font-size: 15px; font-variant-numeric: tabular-nums; }
+.disc-resumo__msg { font-size: 12px; margin-top: 8px; }
+.disc-resumo__msg.is-ok     { color: var(--ok); }
+.disc-resumo__msg.is-alerta { color: var(--warn); }
+.disc-resumo__msg.is-erro   { color: var(--danger); font-weight: 600; }
+
+.disc-editor.is-excedido .disc-resumo { background: var(--danger-soft); }
+.disc-editor.is-completo .disc-resumo { background: var(--ok-soft); }
+
+/* --- Modal de detalhamento --- */
+.modal--lg .modal__box { width: min(1120px, 100%); }
+
+.disc-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.disc-kpi {
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.disc-kpi span   { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-muted); }
+.disc-kpi strong { font-size: 24px; line-height: 1.15; }
+.disc-kpi small  { font-size: 11.5px; color: var(--fg-subtle); }
+.disc-kpi.is-pendente { border-color: var(--warn); }
+.disc-kpi.is-pendente strong { color: var(--warn); }
+
+.chart-box--disc { height: 260px; margin-bottom: 20px; }
+
+.disc-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.disc-split h4 {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--fg-subtle); margin-bottom: 4px;
+}
+.disc-split__editor {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  position: sticky; top: 0;
+}
+.disc-split__editor .disc-resumo { background: var(--bg-elev); }
+
+.disc-tabela-wrap {
+  margin-top: 10px;
+  max-height: 320px; overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.data-table--disc thead th { font-size: 10.5px; }
+.data-table--disc tbody tr.is-selecionada {
+  background: var(--brand-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.data-table--disc tbody td { white-space: nowrap; }
+
+.disc-editor-acoes {
+  display: flex; justify-content: flex-end; gap: 8px;
+  margin-top: 14px; padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* --- Afordância de clique na rosca --- */
+.chart-card__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+.chart-card__head > div { min-width: 0; }
+/* Dica de interacao: dado neutro, nao alerta. Vermelho aqui era lido como
+   "tem algo errado" -- e a mensagem so explica que a fatia e clicavel. */
+.dica-clique {
+  margin-top: 8px; padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.dica-clique strong { color: var(--fg); }
+.legend--clicavel {
+  cursor: pointer;
+  padding: 3px 8px; margin: -3px -8px;
+  border-radius: 99px;
+  transition: background-color .12s;
+}
+.legend--clicavel:hover { background: var(--bg-hover); }
+.legend__seta { width: 13px; height: 13px; color: var(--fg-subtle); }
+
+@media (max-width: 900px) {
+  .disc-split { grid-template-columns: 1fr; }
+  .disc-split__editor { position: static; }
+}
+
+/* ============================================================
+ * 10. RODADA CORRENTE (prazo de resposta / cobrança)
+ * ========================================================== */
+.rodada-resumo { display: flex; gap: 7px; flex-wrap: wrap; align-items: flex-start; }
+
+.segmented--sm { margin: 0 0 12px; padding: 2px; }
+.segmented--sm .segmented__btn { padding: 6px 12px; font-size: 12px; }
+
+/* O cartão de gargalos junta gráfico + tabela: a tabela sangra até a borda. */
+.card--gargalos .segmented--sm { margin-top: 16px; }
+.card--gargalos .table-wrap {
+  margin: 0 -20px -20px;
+  border-top: 1px solid var(--border);
+  max-height: 420px;
+}
+.card--gargalos .empty { margin: 0 -20px -20px; }
+.card--gargalos .legend--gargalos { margin: 10px 0 0; }
+
+.data-table--rodada tbody td { vertical-align: top; }
+.data-table--rodada tbody tr { cursor: pointer; }
+.data-table--rodada tbody td small { display: block; line-height: 1.3; }
+
+.rodada-acao {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600;
+  margin-bottom: 4px;
+}
+.rodada-acao svg { width: 14px; height: 14px; }
+.rodada-acao--responder  { color: var(--eng-ink); }
+.rodada-acao--cobrar     { color: var(--forn-ink); }
+.rodada-acao--sem-aberto { color: var(--fg-subtle); }
+
+/* Destaque temporário quando o usuário chega vindo do "Não alocado". */
+.disc-tabela-wrap.is-destacado {
+  box-shadow: 0 0 0 3px var(--brand-ring);
+  border-color: var(--brand);
+}
+.disc-lista-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+.disc-lista-head .segmented--sm { margin: 0; }
+.disc-kpi .btn { margin-top: 9px; align-self: flex-start; }
+
+/* Cabeçalho de marca exclusivo da impressão / PDF. */
+.print-brand { display: none; }
+
+@media print {
+  .app-header, .tabs, .panel__head-actions, .card--filtros,
+  .segmented, .row-actions, .toasts, .modal { display: none !important; }
+  .panel { display: block !important; }
+  body { background: #fff; color: #000; }
+  .card { break-inside: avoid; box-shadow: none; }
+
+  .print-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 0 12px;
+    margin-bottom: 20px;
+    border-bottom: 3px solid var(--sandech-red);
+  }
+  /* No papel o fundo e branco: inverte o traco branco para preto.
+     Funciona porque a logo e monocromatica e tem alfa. */
+  .print-brand img { height: 56px; width: auto; filter: invert(1); }
+  .print-brand .print-brand__texto { text-align: right; font-size: 11px; color: #444; }
+  .print-brand .print-brand__texto strong { display: block; font-size: 14px; color: #000; }
+}
+
+/* ============================================================
+ * 11. PAUSAS DE CLIENTE (varias por periodo)
+ * ========================================================== */
+.pausa-editor { display: flex; flex-direction: column; gap: 12px; }
+
+.pausa-linhas { display: flex; flex-direction: column; gap: 12px; }
+
+.pausa-linha {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cli);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  display: flex; flex-direction: column; gap: 12px;
+}
+
+.pausa-linha__cab {
+  display: flex; align-items: center; gap: 10px;
+}
+.pausa-linha__n {
+  font-size: 11.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .06em;
+  color: var(--cli-ink);
+}
+.pausa-linha__dias {
+  font-size: 12px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+.pausa-linha__dias.muted { font-weight: 500; color: var(--fg-subtle); }
+
+.pausa-remover {
+  margin-left: auto;
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-elev);
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+.pausa-remover svg { width: 13px; height: 13px; }
+.pausa-remover:hover { color: var(--danger); border-color: var(--danger); }
+
+.pausa-linha__campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.pausa-linha .field input[type="date"],
+.pausa-linha .field textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: inherit; font-size: 13px;
+}
+.pausa-linha .field textarea { resize: vertical; font-family: var(--font); }
+.pausa-linha .field input:focus,
+.pausa-linha .field textarea:focus {
+  outline: 0;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.pausa-linha .field > label {
+  font-size: 12px; font-weight: 600; color: var(--fg-muted);
+  display: block; margin-bottom: 5px;
+}
+
+.pausa-acoes {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.pausa-total { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.pausa-total.is-alerta { color: var(--warn); }
+.pausa-total.is-erro   { color: var(--danger); font-weight: 600; }
+
+.pausa-editor.is-invalido .pausa-linha { border-left-color: var(--danger); }
+
+/* Marcador "+N" nas colunas de pausa da grade */
+.chip--mini { padding: 1px 6px; font-size: 10.5px; margin-left: 5px; }
+
+/* Pausas no modal de detalhe */
+.detalhe-pausa {
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border-left: 3px solid var(--cli);
+  margin-bottom: 10px;
+}
+.detalhe-pausa:last-child { margin-bottom: 0; }
+.detalhe-pausa__cab {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.detalhe-pausa__cab strong { color: var(--cli-ink); }
+.detalhe-pausa__dias { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.detalhe-pausa .detalhe-just { margin-top: 8px; }
+
+/* Pausa do tipo "bloqueio" (outro fornecedor / outro motivo): cinza neutro,
+   a mesma convencao do "Nao alocado" -- ausencia de dono, nao uma serie. */
+.pausa-linha.is-bloqueio { border-left-color: var(--bloq); }
+.pausa-linha.is-bloqueio .pausa-linha__n { color: var(--fg-muted); }
+.detalhe-pausa.is-bloqueio { border-left-color: var(--bloq); }
+.detalhe-pausa.is-bloqueio .detalhe-pausa__cab strong { color: var(--fg-muted); }
+.dot--bloq { background: var(--bloq); }
+.chip--bloq { background: rgba(138, 148, 166, .18); color: var(--fg-muted); }
+
+/* ============================================================
+ * 12. ADF — REMESSAS E LISTA DE DOCUMENTOS
+ *
+ * Em ADF o volume muda de ordem de grandeza: uma entrega traz um pacote de
+ * documentos e cada documento é um registro. Os componentes desta seção
+ * existem para que o pacote continue legível — no formulário (uma linha por
+ * documento), na grade (uma linha por remessa) e no painel de controle
+ * (uma linha por documento planejado, inclusive o que ainda não veio).
+ * ========================================================== */
+
+/* --- Editor de documentos da remessa (formulário) --------- */
+.doc-editor { display: flex; flex-direction: column; gap: 12px; }
+
+.doc-linhas { display: flex; flex-direction: column; gap: 10px; }
+
+.doc-linha {
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border-left: 3px solid var(--adf);
+}
+.doc-linha.is-duplicado { border-left-color: var(--danger); }
+
+.doc-linha__cab {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.doc-linha__n {
+  font-size: 11.5px; font-weight: 650; letter-spacing: .03em;
+  text-transform: uppercase; color: var(--adf);
+}
+.doc-remover {
+  margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-elev); color: var(--fg-muted); cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+.doc-remover svg { width: 13px; height: 13px; }
+.doc-remover:hover { color: var(--danger); border-color: var(--danger); }
+
+/* O tipo do documento é longo; a revisão é curta e tabular. */
+.doc-linha__campos {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 10px;
+}
+.doc-linha .field > label {
+  font-size: 11px; letter-spacing: .02em; color: var(--fg-muted);
+}
+.doc-linha .field input[type="text"] {
+  padding: 7px 10px; font-size: 13px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-elev); color: var(--fg); font-family: var(--font);
+  width: 100%;
+}
+.doc-linha .field input:focus {
+  outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.doc-linha__estado { display: block; margin-top: 8px; }
+.doc-linha__estado.is-alerta { color: var(--warn); }
+
+.doc-acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.doc-total { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.doc-total.muted { color: var(--fg-muted); }
+.doc-total.is-alerta { color: var(--warn); }
+.doc-total.is-erro { color: var(--danger); font-weight: 600; }
+.doc-da-ld.is-aberto { border-color: var(--brand); color: var(--brand); }
+
+/* --- Seletor "trazer da Lista de Documentos" -------------- */
+.doc-ld-painel {
+  padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+}
+.doc-ld-painel__cab { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+
+.doc-ld-lista { list-style: none; margin: 0 0 12px; padding: 0; max-height: 260px; overflow-y: auto; }
+.doc-ld-lista li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 10px; align-items: center;
+  padding: 6px 0; border-bottom: 1px solid var(--border);
+}
+.doc-ld-lista li:last-child { border-bottom: 0; }
+.doc-ld-lista label {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  cursor: pointer; font-size: 12.5px;
+}
+.doc-ld-lista input[type="checkbox"] {
+  width: 15px; height: 15px; accent-color: var(--brand); cursor: pointer; flex: none;
+}
+.doc-ld-lista__nome { font-weight: 550; }
+.doc-ld-lista__nome code {
+  font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  background: var(--bg-sunken); color: var(--fg-muted);
+}
+.doc-ld-lista__estado { margin-left: auto; padding-left: 10px; white-space: nowrap; }
+.doc-ld-lista__rev {
+  padding: 5px 8px; font-size: 12px; text-transform: uppercase;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-elev); color: var(--fg); font-family: var(--font); width: 100%;
+}
+.doc-ld-painel__acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Nota contextual dentro de um fieldset (não é dica, é consequência). */
+.hint--nota {
+  margin: -6px 0 12px; padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken); color: var(--fg-muted);
+}
+
+/* Prévia: uma linha por documento em vez da linha do tempo. */
+.timeline--docs li::before { background: var(--adf); }
+
+/* --- Barra de fase da grade ------------------------------- */
+.barra-fase {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+}
+.barra-fase .segmented--fase { margin-bottom: 0; }
+.barra-fase__extra { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.switch--inline { margin: 0; }
+
+/* --- Linha de remessa na grade ---------------------------- */
+.data-table tbody tr.remessa { background: var(--bg-sunken); }
+.data-table tbody tr.remessa:hover { background: var(--bg-hover); }
+.data-table tbody tr.remessa > td { padding: 10px 12px; }
+.data-table tbody tr.remessa.is-atrasado td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+
+.remessa__linha {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.remessa__caret {
+  display: inline-flex; color: var(--fg-subtle);
+  transition: transform .15s;
+}
+.remessa__caret svg { width: 14px; height: 14px; }
+.remessa.is-aberta .remessa__caret { transform: rotate(90deg); color: var(--brand); }
+
+.remessa__ident { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.remessa__ident strong { font-size: 13px; }
+.remessa__ident .muted { font-size: 11.5px; }
+.remessa__periodo {
+  display: flex; flex-direction: column; gap: 1px;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.remessa__periodo .muted { font-size: 11px; }
+.remessa__chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+
+.remessa__docs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-left: 28px; }
+.doc-tag {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  padding: 2px 8px; border-radius: 99px;
+  background: var(--bg-elev); border: 1px solid var(--border-strong);
+  font-size: 11px; color: var(--fg-muted);
+}
+.doc-tag b { color: var(--fg); font-variant-numeric: tabular-nums; }
+/* Documento cujo período ainda não fechou: fora do SLA, marcado no contorno. */
+.doc-tag--aberto { border-style: dashed; border-color: var(--warn); }
+
+/* Linhas filhas: filete na cor da fase amarra visualmente ao grupo. */
+.data-table tbody tr.is-filha td:first-child { box-shadow: inset 3px 0 0 var(--adf); }
+.data-table tbody tr.is-filha.is-atrasado td:first-child {
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+/* --- Painel de controle da documentação (dashboard) ------- */
+.chart-card__head-acoes {
+  display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* Controles que só fazem sentido na visão ADF. */
+.so-adf { display: none; }
+.card--gargalos.is-adf .so-adf { display: inline-flex; }
+
+.ld-progresso { margin: 14px 0 4px; display: flex; flex-direction: column; gap: 6px; }
+.ld-progresso__barra {
+  position: relative; height: 8px; border-radius: 99px;
+  background: var(--bg-sunken); overflow: hidden;
+}
+/* Uma leitura só: quanto do escopo já está APROVADO. O vazio é o que falta
+   — inclusive o que está em tramitação, que não é avanço concluído. */
+.ld-progresso__aprovado {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px;
+}
+.ld-progresso__aprovado { background: var(--ok); }
+.ld-progresso__texto b { color: var(--warn); }
+
+.doc-codigo {
+  font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+  background: var(--bg-sunken); color: var(--fg-muted);
+}
+/* Documento planejado que ainda não chegou: sem dado, texto recessivo. */
+.data-table tbody tr.is-nao-enviado { color: var(--fg-muted); }
+.data-table tbody tr.is-nao-enviado .cel-strong { font-weight: 550; }
+.data-table--rodada tbody tr:not([data-id]) { cursor: default; }
+
+/* --- Modal da Lista de Documentos ------------------------- */
+.data-table--ld tbody td { vertical-align: middle; }
+.data-table--ld tbody tr { cursor: default; }
+.data-table--ld tbody tr.is-fora-ld { background: var(--warn-soft); }
+
+.ld-inline {
+  width: 100%; padding: 5px 8px; font-size: 12px; text-transform: uppercase;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--fg); font-family: var(--font);
+}
+.ld-inline:hover { border-color: var(--border-strong); background: var(--bg-elev); }
+.ld-inline:focus {
+  outline: none; border-color: var(--brand); background: var(--bg-elev);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.ld-inline--rev { max-width: 110px; }
+
+@media (max-width: 760px) {
+  .doc-linha__campos { grid-template-columns: 1fr; }
+  .doc-ld-lista li { grid-template-columns: 1fr; }
+  .remessa__chips { margin-left: 0; }
+  .remessa__docs { padding-left: 0; }
+}
+
+/* --- Linha de inclusão da Lista de Documentos --------------
+   A LD é digitada em série: numeração, documento, revisão, status, Enter.
+   Por isso os campos ficam em UMA linha, com o botão na ponta. */
+.ld-nova-linha {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) 110px 190px auto;
+  gap: 10px; align-items: end;
+  margin-bottom: 8px;
+}
+.ld-nova-linha .field--btn { justify-content: flex-end; }
+
+/* O bloco de colagem continua existindo, mas recolhido: é o atalho para uma
+   LD de 40 linhas, não o caminho principal. */
+.ld-colar { margin-top: 14px; }
+.ld-colar > summary {
+  cursor: pointer; font-size: 12.5px; color: var(--fg-muted);
+  padding: 6px 0; user-select: none;
+}
+.ld-colar > summary:hover { color: var(--fg); }
+.ld-colar[open] > summary { color: var(--fg); font-weight: 550; }
+
+.ld-inline--doc { font-weight: 600; }
+.ld-inline--status {
+  width: 100%; padding: 5px 8px; font-size: 12px;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--fg); font-family: var(--font);
+}
+.ld-inline--status:hover { border-color: var(--border-strong); background: var(--bg-elev); }
+.ld-inline--status:focus {
+  outline: none; border-color: var(--brand); background: var(--bg-elev);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+/* Documento cancelado: fora do escopo, mas ainda visível — o histórico do que
+   foi combinado importa. Recessivo, nunca escondido. */
+.data-table tbody tr.is-cancelado { opacity: .62; }
+.data-table tbody tr.is-cancelado .cel-strong { text-decoration: line-through; }
+
+/* --- Documento já registrado × acrescentado à remessa ------
+   Ao editar um envio, a primeira linha É o registro aberto; as demais viram
+   registros novos. A distinção precisa ser visível antes de salvar. */
+.doc-linha.is-fixa { border-left-color: var(--border-strong); background: var(--bg-elev); }
+.doc-linha.is-fixa .doc-linha__n { color: var(--fg-muted); }
+.doc-linha.is-nova { border-left-style: dashed; }
+
+@media (max-width: 900px) {
+  .ld-nova-linha { grid-template-columns: 1fr 1fr; }
+  .ld-nova-linha .field--btn { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* --- O tempo é da REMESSA, não do documento ---------------
+   Os documentos de um envelope são iguais entre si: mesma fonte, mesmo
+   número. Nenhum é "o principal" -- eleger um portador do tempo é detalhe
+   interno da agregação, e transformar isso em hierarquia visual sugeria que
+   um documento vale mais que os outros. */
+
+/* Ações no cabeçalho da remessa: agem sobre o pacote inteiro. */
+.remessa__acoes { margin-left: 10px; flex: none; }
+.act-add-doc:hover { color: var(--adf) !important; border-color: var(--adf) !important; }
+
+/* --- Ciclo de vida do documento no painel de ADF ----------
+   O seletor fica na própria linha de trabalho: aprovar e certificar são as
+   ações do dia a dia, e mandar o usuário abrir a Lista para isso seria um
+   desvio. Ele NÃO é o responsável do período — este mede tempo. */
+.doc-status {
+  width: 100%; max-width: 220px;
+  padding: 5px 8px; font-size: 11.5px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-elev); color: var(--fg); font-family: var(--font);
+  cursor: pointer;
+}
+.doc-status:hover { border-color: var(--fg-subtle); }
+.doc-status:focus {
+  outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.data-table--rodada tbody td:has(> .doc-status) { vertical-align: middle; }
+
+/* Aviso de responsável indevido em ADF. */
+.hint--nota.is-alerta {
+  background: var(--warn-soft); color: var(--warn);
+  border-left: 3px solid var(--warn);
+}
+
+/* --- GRD: o nome da remessa -------------------------------
+   Vem antes do equipamento no cabeçalho do grupo para dar para correr o olho
+   pela coluna e achar a guia. Tratamento de ETIQUETA, não de chip de status:
+   os chips já significam situação, e mais um deles ali competiria com eles. */
+.remessa__grd {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  border: 1px solid var(--adf);
+  color: var(--adf);
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
+  white-space: nowrap;
+}
+/* Remessa sem GRD: lembrete discreto, não alarme — a entrega existe e está
+   correta, só não foi identificada. */
+.remessa__grd--vazia {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--fg-subtle);
+  font-weight: 500;
+}
+
+.data-table td.cel-grd { font-weight: 650; color: var(--adf); white-space: nowrap; }
+
+/* Nota do cartao de Tempo de Processo: separa a duracao (numero grande) da
+   distribuicao da atencao (barra + legenda abaixo). */
+.sla-nota { margin: -6px 0 12px; line-height: 1.45; }

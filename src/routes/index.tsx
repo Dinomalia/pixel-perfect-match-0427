@@ -81,7 +81,7 @@ export const Route = createFileRoute("/")({
   component: IndexPage,
 });
 
-type View = "home" | "kanban" | "dashboard" | "timeline" | "trash";
+type View = "home" | "kanban" | "dashboard" | "timeline" | "cronos" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
   const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
@@ -248,6 +248,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <TabsTrigger value="kanban" className="nav-tab"><KanbanSquare className="mr-1.5 h-4 w-4" />Kanban</TabsTrigger>
               <TabsTrigger value="dashboard" className="nav-tab"><BarChart3 className="mr-1.5 h-4 w-4" />Dashboard</TabsTrigger>
               <TabsTrigger value="timeline" className="nav-tab"><CalendarDays className="mr-1.5 h-4 w-4" />Cronograma</TabsTrigger>
+              <TabsTrigger value="cronos" className="nav-tab"><Clock className="mr-1.5 h-4 w-4" />Cronos</TabsTrigger>
               <TabsTrigger value="trash" className="nav-tab"><Trash2 className="mr-1.5 h-4 w-4" />Lixeira{trash.length > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{trash.length}</span>}</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -694,6 +695,13 @@ function App({ onLogout }: { onLogout?: () => void }) {
         )}
         {view === "dashboard" && <DashboardView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
+        {view === "cronos" && (
+          <iframe
+            src="/cronos/index.html"
+            title="Cronos — iN Supplier"
+            className="h-[calc(100vh-140px)] min-h-[720px] w-full rounded-xl border border-border bg-card shadow-card"
+          />
+        )}
         {view === "trash" && <TrashView />}
       </main>
       <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} currentPersonId={me} />

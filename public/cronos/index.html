@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iN Supplier — Gestão de Suprimentos</title>
+  <meta name="description" content="Plataforma de suprimentos da SANDECH: prazos e documentação técnica de engenharia (PATEC e ADF).">
+  <!-- Favicon: eco do "iN!" da logo — anel e letras claros sobre o azul do
+       cabeçalho, no mesmo vermelho da marca no ponto de exclamação. Inline,
+       sem arquivo externo. -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230f172a'/><circle cx='50' cy='50' r='36' fill='none' stroke='%23fff' stroke-width='5'/><rect x='30' y='38' width='9' height='30' fill='%23fff'/><circle cx='34.5' cy='30' r='5' fill='%23fff'/><path d='M46 68V38h9l11 18V38h9v30h-9L55 50v18z' fill='%23fff'/><rect x='78' y='36' width='8' height='20' fill='%23c82e32'/><circle cx='82' cy='63' r='4.5' fill='%23c82e32'/></svg>">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- Cabeçalho de marca visível apenas na impressão / exportação em PDF -->
+<div class="print-brand">
+  <img src="assets/SANDECH-iN-Logo.png" alt="SANDECH Engenharia">
+  <div class="print-brand__texto">
+    <strong>iN Supplier — Gestão de Suprimentos</strong>
+    Documentação técnica de engenharia · SANDECH Engenharia
+  </div>
+</div>
+
+<!-- ======================================================================
+     CABEÇALHO
+     ================================================================== -->
+<header class="app-header">
+  <div class="app-header__brand">
+    <!-- A logo é traço branco sobre transparência, desenhada para fundo
+         escuro: vai direto sobre o cabeçalho, sem placa. Se o arquivo faltar,
+         o onerror troca por um fallback tipográfico da marca. -->
+    <div class="brand-plate">
+      <img src="assets/SANDECH-iN-Logo.png" alt="SANDECH Engenharia"
+           onerror="this.closest('.brand-plate').classList.add('sem-logo')">
+      <span class="brand-fallback">iN Supplier</span>
+    </div>
+    <span class="brand-divisor" aria-hidden="true"></span>
+    <div>
+      <h1>iN&nbsp;Supplier</h1>
+      <p>Suprimentos · Prazos e documentação técnica de engenharia</p>
+    </div>
+  </div>
+
+  <div class="app-header__actions">
+    <span class="chip chip--muted" id="chip-registros" title="Total de rodadas registradas">0 registros</span>
+    <button class="btn btn--ghost btn--icon" id="btn-tema" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+      <svg class="ico-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+      <svg class="ico-lua" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+    </button>
+    <button class="btn btn--ghost" id="btn-config">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.35.4.65.73.85"></path></svg>
+      <span>Configurações</span>
+    </button>
+  </div>
+</header>
+
+<!-- ======================================================================
+     NAVEGAÇÃO PRINCIPAL (ABAS)
+     ================================================================== -->
+<nav class="tabs" role="tablist" aria-label="Navegação principal">
+  <button class="tabs__btn is-active" role="tab" data-tab="form" aria-selected="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>
+    Formulário de Entrada
+  </button>
+  <button class="tabs__btn" role="tab" data-tab="dados" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18M3 15h18M9 3v18"></path></svg>
+    Dados Brutos
+  </button>
+  <button class="tabs__btn" role="tab" data-tab="dashboard" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 15l4-5 3 3 5-7"></path></svg>
+    Dashboard Gerencial
+  </button>
+</nav>
+
+<main class="app-main">
+
+  <!-- ==================================================================
+       ABA 1 — FORMULÁRIO DE ENTRADA
+       ============================================================== -->
+  <section class="panel is-active" id="panel-form" role="tabpanel">
+
+    <div class="panel__head">
+      <div>
+        <h2>Formulário de Entrada</h2>
+        <p class="muted">Cada registro é um <strong>período</strong>: um intervalo de tempo e quem esteve com o documento nele.</p>
+      </div>
+      <div class="segmented" id="modo-toggle" role="group" aria-label="Modo do formulário">
+        <button class="segmented__btn is-active" data-modo="novo">Criar Novo Registro</button>
+        <button class="segmented__btn" data-modo="atualizar">Atualizar Registro Existente</button>
+      </div>
+    </div>
+
+    <div class="grid-form">
+
+      <!-- COLUNA PRINCIPAL: campos -->
+      <form class="card" id="form-registro" novalidate>
+
+        <!-- Seletor de registro existente (modo atualizar) -->
+        <div class="field field--full is-hidden" id="wrap-seletor">
+          <label for="f-seletor">Selecione o processo em aberto</label>
+          <select id="f-seletor">
+            <option value="">— Escolha um registro —</option>
+          </select>
+          <small class="hint">Lista apenas rodadas cujo status ainda não é “Aprovado (Fim do Ciclo)”.</small>
+        </div>
+
+        <fieldset class="fieldset">
+          <legend>Identificação</legend>
+          <div class="fields">
+            <div class="field">
+              <label for="f-fase">Fase <span class="req">*</span></label>
+              <select id="f-fase" name="fase" required>
+                <option value="PATEC">PATEC — Parecer Técnico</option>
+                <option value="ADF">ADF — Análise de Documentação do Fornecedor</option>
+              </select>
+              <small class="hint" id="hint-fase">Concorrência: vários fornecedores para o mesmo equipamento.</small>
+            </div>
+
+            <div class="field">
+              <label for="f-cliente">Cliente <span class="req">*</span></label>
+              <input type="text" id="f-cliente" name="cliente" list="dl-cliente" autocomplete="off" required placeholder="EX: PETROBRAS">
+              <datalist id="dl-cliente"></datalist>
+            </div>
+
+            <div class="field">
+              <label for="f-projeto">Projeto <span class="req">*</span></label>
+              <input type="text" id="f-projeto" name="projeto" list="dl-projeto" autocomplete="off" required placeholder="EX: P-84 UTGCA">
+              <datalist id="dl-projeto"></datalist>
+            </div>
+
+            <div class="field">
+              <label for="f-equipamento">Equipamento / TAG <span class="req">*</span></label>
+              <input type="text" id="f-equipamento" name="equipamento_tag" list="dl-equipamento" autocomplete="off" required placeholder="EX: P-1201 A/B">
+              <datalist id="dl-equipamento"></datalist>
+            </div>
+
+            <div class="field">
+              <label for="f-fornecedor">Fornecedor <span class="req">*</span></label>
+              <input type="text" id="f-fornecedor" name="fornecedor" list="dl-fornecedor" autocomplete="off" required placeholder="EX: SULZER">
+              <datalist id="dl-fornecedor"></datalist>
+            </div>
+
+            <div class="field" id="wrap-revisao">
+              <label for="f-revisao">Rodada / Revisão <span class="req">*</span></label>
+              <input type="text" id="f-revisao" name="rodada_revisao" list="dl-revisao" autocomplete="off" required placeholder="EX: REV 0">
+              <datalist id="dl-revisao"></datalist>
+              <small class="hint">Em ADF a revisão é de cada documento — veja o bloco abaixo.</small>
+            </div>
+
+            <!-- GRD (Guia de Remessa de Documentos): o "nome" da entrega.
+                 Identifica a remessa, então vale para todos os documentos
+                 dela. Só existe em ADF. -->
+            <div class="field is-hidden" id="wrap-grd">
+              <label for="f-grd">GRD</label>
+              <input type="text" id="f-grd" name="grd" list="dl-grd" autocomplete="off" placeholder="EX: GRD 4">
+              <datalist id="dl-grd"></datalist>
+              <small class="hint">Número da guia desta remessa. Vale para todos os documentos dela.</small>
+            </div>
+
+            <!-- Tipo de documento efetivo de UM registro. Em ADF ele é
+                 preenchido a partir do editor de remessa (um registro por
+                 documento); em PATEC fica sempre vazio. -->
+            <input type="hidden" id="f-tipo-doc" name="tipo_documento" value="">
+            <datalist id="dl-tipo-doc"></datalist>
+          </div>
+        </fieldset>
+
+        <!-- ADF: uma remessa traz vários documentos, cada um com sua revisão -->
+        <fieldset class="fieldset is-hidden" id="wrap-documentos">
+          <legend>Documentos desta Remessa</legend>
+          <p class="hint" style="margin:-6px 0 12px">
+            Em ADF o fornecedor entrega <strong>pacotes</strong>: um desenho na
+            REV 2, uma folha de dados na REV 3, um plano de pintura na REV 0 —
+            tudo na mesma data. Liste aqui cada documento com a
+            <strong>sua</strong> revisão. Cada documento vira um registro
+            próprio, com as mesmas datas e o mesmo responsável, porque cada um
+            tem linha do tempo e sequência de revisões independentes.
+          </p>
+          <div id="form-documentos"></div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>Período de Referência</legend>
+          <p class="hint" style="margin:-6px 0 12px">
+            Informe o intervalo e, mais abaixo, <strong>quem esteve com o documento
+            nesse intervalo</strong>. Toda a duração é creditada a esse responsável.
+          </p>
+          <div class="fields">
+            <div class="field">
+              <label for="f-recebimento">Início do Período <span class="req">*</span></label>
+              <input type="date" id="f-recebimento" name="data_recebimento" required>
+              <small class="hint">Quando o documento passou a estar com o responsável.</small>
+            </div>
+            <div class="field">
+              <label for="f-envio">Fim do Período</label>
+              <input type="date" id="f-envio" name="data_envio">
+              <small class="hint">
+                Quando saiu. <strong>Sem esta data o período não entra no SLA</strong> —
+                nada é contado até a data de hoje.
+              </small>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>Pausa de Cliente dentro do Período (opcional)</legend>
+          <p class="hint" style="margin:-6px 0 12px">
+            Use apenas quando a espera do cliente acontece <em>no meio</em> de um
+            período que já tem outro dono — esses dias são descontados do
+            responsável e creditados ao Cliente. Se o período inteiro foi espera
+            de cliente, deixe esta lista vazia e escolha o responsável
+            “Aguardando Cliente”. <strong>Pode haver mais de uma pausa</strong> no
+            mesmo período — use “Adicionar pausa” para cada intervalo.
+          </p>
+          <div id="form-pausas"></div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>Responsável pelo Período</legend>
+          <div class="fields">
+            <div class="field field--full">
+              <label for="f-status">Quem esteve com o documento neste período? <span class="req">*</span></label>
+              <select id="f-status" name="status_atual" required></select>
+              <small class="hint" id="hint-status">
+                Toda a duração do período é creditada a este responsável.
+              </small>
+              <small class="hint hint--nota is-hidden" id="hint-status-adf"></small>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset" id="wrap-disciplinas">
+          <legend>Disciplinas da Engenharia</legend>
+          <p class="hint" style="margin:-6px 0 12px">
+            Distribua os dias de Engenharia deste período entre as disciplinas
+            internas. Serve para rastrear onde o tempo foi consumido dentro da
+            empresa. O que sobrar aparece como <strong>“Não alocado”</strong> no
+            dashboard — dá para completar depois.
+          </p>
+          <p class="hint hint--nota is-hidden" id="hint-disciplinas-adf"></p>
+          <div id="form-disciplinas"></div>
+        </fieldset>
+
+        <div class="form-erros is-hidden" id="form-erros" role="alert"></div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn--primary" id="btn-salvar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg>
+            <span id="btn-salvar-texto">Salvar Registro</span>
+          </button>
+          <button type="button" class="btn btn--ghost" id="btn-limpar">Limpar</button>
+          <button type="button" class="btn btn--danger-ghost is-hidden" id="btn-excluir">Excluir Registro</button>
+        </div>
+      </form>
+
+      <!-- COLUNA LATERAL: prévia de cálculo -->
+      <aside class="card card--sticky" id="preview-card">
+        <h3 class="card__title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          Prévia do Cálculo
+        </h3>
+        <p class="muted small">Atualiza em tempo real conforme você preenche.</p>
+
+        <div class="preview-list" id="preview-list">
+          <div class="preview-row">
+            <span class="dot dot--eng"></span>
+            <span class="preview-row__label">SLA Engenharia</span>
+            <span class="preview-row__value" id="pv-eng">—</span>
+          </div>
+          <div class="preview-row">
+            <span class="dot dot--forn"></span>
+            <span class="preview-row__label">SLA Fornecedor</span>
+            <span class="preview-row__value" id="pv-forn">—</span>
+          </div>
+          <div class="preview-row">
+            <span class="dot dot--cli"></span>
+            <span class="preview-row__label">Cliente / Pausa</span>
+            <span class="preview-row__value" id="pv-pausa">—</span>
+          </div>
+          <div class="preview-row">
+            <span class="dot dot--bloq"></span>
+            <span class="preview-row__label">Bloqueado</span>
+            <span class="preview-row__value" id="pv-bloq">—</span>
+          </div>
+          <div class="preview-row preview-row--total">
+            <span class="preview-row__label">Duração do Período</span>
+            <span class="preview-row__value" id="pv-total">—</span>
+          </div>
+        </div>
+        <p class="muted small" id="pv-nota" style="margin-top:10px"></p>
+
+        <div class="preview-block" id="pv-ciclo-bloco">
+          <h4>Prazo do Ciclo (60 dias corridos)</h4>
+          <dl class="kv">
+            <div><dt>Início do processo</dt><dd id="pv-ciclo-inicio">—</dd></div>
+            <div><dt>Previsão de término</dt><dd id="pv-ciclo-previsao">—</dd></div>
+            <div><dt>Situação</dt><dd id="pv-ciclo-situacao">—</dd></div>
+          </dl>
+        </div>
+
+        <div class="preview-block" id="pv-cadeia-bloco">
+          <h4 id="pv-cadeia-titulo">Cadeia deste documento</h4>
+          <p class="muted small" id="pv-cadeia-desc">Preencha a identificação para ver o histórico.</p>
+          <ol class="timeline" id="pv-timeline"></ol>
+        </div>
+
+        <div class="alert alert--warn is-hidden" id="pv-alertas"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================================================================
+       ABA 2 — DADOS BRUTOS
+       ============================================================== -->
+  <section class="panel" id="panel-dados" role="tabpanel">
+    <div class="panel__head">
+      <div>
+        <h2>Dados Brutos</h2>
+        <p class="muted">Histórico completo de períodos. Períodos sem data final aparecem com “—”: eles não entram no SLA.</p>
+      </div>
+      <div class="panel__head-actions">
+        <button class="btn btn--ghost" id="btn-exportar-csv">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5M12 15V3"></path></svg>
+          Exportar CSV
+        </button>
+      </div>
+    </div>
+
+    <div class="barra-fase">
+      <div class="segmented segmented--fase" id="fase-toggle-dados" role="group" aria-label="Filtro de fase">
+        <button class="segmented__btn is-active" data-fase="TODOS">Todos</button>
+        <button class="segmented__btn" data-fase="PATEC">PATEC</button>
+        <button class="segmented__btn" data-fase="ADF">ADF</button>
+      </div>
+      <!-- Em ADF uma entrega traz um pacote de documentos e cada documento é
+           um registro. Agrupar por remessa devolve a leitura da entrega. -->
+      <div class="barra-fase__extra is-hidden" id="wrap-remessa">
+        <label class="switch switch--inline">
+          <input type="checkbox" id="ft-remessa" checked>
+          <span>Agrupar por remessa</span>
+        </label>
+        <button class="btn btn--ghost btn--sm" id="btn-remessas-expandir">Expandir / recolher todas</button>
+      </div>
+    </div>
+
+    <div class="card card--filtros">
+      <div class="filtros">
+        <div class="field">
+          <label for="ft-busca">Busca livre</label>
+          <input type="search" id="ft-busca" placeholder="Equipamento, fornecedor, revisão...">
+        </div>
+        <div class="field">
+          <label for="ft-cliente">Cliente</label>
+          <select id="ft-cliente"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="ft-projeto">Projeto</label>
+          <select id="ft-projeto"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="ft-equipamento">Equipamento</label>
+          <select id="ft-equipamento"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="ft-fornecedor">Fornecedor</label>
+          <select id="ft-fornecedor"><option value="">Todos</option></select>
+        </div>
+        <div class="field is-hidden" id="wrap-ft-grd">
+          <label for="ft-grd">GRD</label>
+          <select id="ft-grd"><option value="">Todas</option></select>
+        </div>
+        <div class="field">
+          <label for="ft-status">Status</label>
+          <select id="ft-status"><option value="">Todos</option></select>
+        </div>
+        <div class="field field--btn">
+          <button class="btn btn--ghost btn--sm" id="btn-limpar-filtros">Limpar filtros</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card--flush">
+      <div class="table-meta">
+        <span id="tabela-contagem">0 registros</span>
+        <span class="muted small">Clique em uma linha para ver os detalhes.</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="tabela-dados">
+          <thead>
+            <tr>
+              <th class="col-acoes">Ações</th>
+              <th data-sort="fase">Fase</th>
+              <th data-sort="cliente">Cliente</th>
+              <th data-sort="projeto">Projeto</th>
+              <th data-sort="equipamento_tag">Equipamento</th>
+              <th data-sort="fornecedor">Fornecedor</th>
+              <th data-sort="grd" title="Guia de Remessa de Documentos — identifica a entrega">GRD</th>
+              <th data-sort="tipo_documento">Tipo Doc.</th>
+              <th data-sort="rodada_revisao">Revisão</th>
+              <th data-sort="data_recebimento">Início</th>
+              <th data-sort="data_envio">Fim</th>
+              <th data-sort="data_inicio_pausa">Início Pausa</th>
+              <th data-sort="data_fim_pausa">Fim Pausa</th>
+              <th data-sort="_slaEngenharia" class="num">SLA Eng.</th>
+              <th data-sort="_slaFornecedor" class="num">SLA Forn.</th>
+              <th data-sort="_tempoPausa" class="num">Cliente</th>
+              <th data-sort="_bloqueio" class="num" title="Tempo parado sem dono: aguardando outro fornecedor ou outro bloqueio">Bloqueado</th>
+              <th data-sort="_slaTotal" class="num">Total</th>
+              <th data-sort="status_atual">Responsável</th>
+              <th data-sort="_prazo">Prazo (60d)</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-body"></tbody>
+        </table>
+      </div>
+      <div class="empty is-hidden" id="tabela-vazia">
+        <p><strong>Nenhum registro encontrado.</strong></p>
+        <p class="muted">Ajuste os filtros ou cadastre a primeira rodada na aba “Formulário de Entrada”.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================================================================
+       ABA 3 — DASHBOARD GERENCIAL
+       ============================================================== -->
+  <section class="panel" id="panel-dashboard" role="tabpanel">
+    <div class="panel__head">
+      <div>
+        <h2>Dashboard Gerencial</h2>
+        <p class="muted">Consolidação de tempos, prazos e gargalos.</p>
+      </div>
+    </div>
+
+    <div class="card card--filtros">
+      <div class="filtros filtros--dash">
+        <div class="field">
+          <label for="db-cliente">Cliente</label>
+          <select id="db-cliente"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="db-projeto">Projeto</label>
+          <select id="db-projeto"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="db-equipamento">Equipamento</label>
+          <select id="db-equipamento"><option value="">Todos</option></select>
+        </div>
+        <div class="field">
+          <label for="db-fornecedor">Fornecedor</label>
+          <select id="db-fornecedor"><option value="">Todos</option></select>
+        </div>
+        <div class="field field--btn">
+          <button class="btn btn--ghost btn--sm" id="btn-limpar-filtros-dash">Limpar filtros</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="segmented segmented--fase" id="fase-toggle-dash" role="group" aria-label="Visão de fase">
+      <button class="segmented__btn is-active" data-fase="TODOS">Consolidado</button>
+      <button class="segmented__btn" data-fase="PATEC">PATEC</button>
+      <button class="segmented__btn" data-fase="ADF">ADF</button>
+    </div>
+
+    <!-- KPIs de status -->
+    <div class="kpi-grid">
+      <div class="kpi kpi--eng">
+        <div class="kpi__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></div>
+        <div class="kpi__body">
+          <span class="kpi__label">Com Engenharia</span>
+          <strong class="kpi__value" id="kpi-eng">0</strong>
+          <span class="kpi__sub" id="kpi-eng-sub">0 dias acumulados</span>
+        </div>
+      </div>
+      <div class="kpi kpi--forn">
+        <div class="kpi__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13v10H3z"></path><path d="M16 10h4l1 3v4h-5z"></path><circle cx="7" cy="18" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg></div>
+        <div class="kpi__body">
+          <span class="kpi__label">Com Fornecedor</span>
+          <strong class="kpi__value" id="kpi-forn">0</strong>
+          <span class="kpi__sub" id="kpi-forn-sub">0 dias acumulados</span>
+        </div>
+      </div>
+      <div class="kpi kpi--cli">
+        <div class="kpi__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"></path></svg></div>
+        <div class="kpi__body">
+          <span class="kpi__label">Aguardando Cliente</span>
+          <strong class="kpi__value" id="kpi-cli">0</strong>
+          <span class="kpi__sub" id="kpi-cli-sub">0 dias acumulados</span>
+        </div>
+      </div>
+      <div class="kpi kpi--ok">
+        <div class="kpi__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"></path><path d="M9 11l3 3L22 4"></path></svg></div>
+        <div class="kpi__body">
+          <span class="kpi__label">Aprovados</span>
+          <strong class="kpi__value" id="kpi-ok">0</strong>
+          <span class="kpi__sub" id="kpi-ok-sub">processos encerrados</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPIs de prazo e SLA total -->
+    <div class="kpi-grid kpi-grid--wide">
+      <div class="card card--prazo" id="card-prazo">
+        <h3 class="card__title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+          Prazo do Ciclo — <span id="prazo-dias-label">60</span> dias corridos
+        </h3>
+        <div id="prazo-conteudo"></div>
+      </div>
+
+      <div class="card card--sla">
+        <h3 class="card__title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          Tempo de Processo
+        </h3>
+        <div class="sla-total">
+          <strong id="sla-total-valor">0</strong>
+          <span class="muted"><span id="sla-total-unidade">dias corridos</span> ·
+            <span id="sla-total-ciclos">0</span> <span id="sla-total-ciclos-rot">processo</span></span>
+        </div>
+        <p class="muted small sla-nota" id="sla-nota"></p>
+        <div class="stacked-bar" id="sla-stacked" role="img" aria-label="Distribuição da atenção"></div>
+        <ul class="legend" id="sla-legend"></ul>
+      </div>
+    </div>
+
+    <!-- Gráficos -->
+    <div class="chart-grid">
+      <div class="card chart-card">
+        <div class="chart-card__head">
+          <div>
+            <h3 class="card__title">Distribuição do Tempo Total</h3>
+            <p class="muted small">Quanto do relógio ficou com cada parte.</p>
+          </div>
+          <button class="btn btn--ghost btn--sm" id="btn-drill-eng">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+            Disciplinas
+          </button>
+        </div>
+        <p class="muted small dica-clique">
+          Clique na fatia <strong>Engenharia</strong> para abrir o detalhamento por disciplina.
+        </p>
+        <div class="chart-box"><canvas id="chart-rosca"></canvas></div>
+      </div>
+
+      <!-- Só aparece quando o escopo é UM equipamento com 2+ frentes:
+           comparar frentes de equipamentos diferentes não faz sentido. -->
+      <div class="card chart-card is-hidden" id="card-frentes">
+        <h3 class="card__title">Tempo por Frente</h3>
+        <p class="muted small" id="frentes-sub"></p>
+        <div class="chart-box chart-box--tall"><canvas id="chart-frentes"></canvas></div>
+      </div>
+
+      <div class="card chart-card">
+        <h3 class="card__title">Tempo Médio por Equipamento</h3>
+        <p class="muted small">
+          Média de cada parte dividida pelos períodos em que <strong>ela</strong>
+          participou. A barra total é a soma das médias — quanto dura uma
+          ida-e-volta típica completa.
+        </p>
+        <div class="chart-box chart-box--tall"><canvas id="chart-equipamentos"></canvas></div>
+      </div>
+
+      <!-- Gargalos + prazos de resposta e cobrança, no mesmo cartão -->
+      <div class="card chart-card chart-card--full card--gargalos" id="card-gargalos">
+        <div class="chart-card__head">
+          <div>
+            <h3 class="card__title" id="gargalos-titulo">Gargalos Atuais — Prazo de Resposta e Cobrança</h3>
+            <p class="muted small" id="gargalos-desc">
+              Onde cada documento está <strong>agora</strong> e até quando agir.
+              O prazo corre a partir da última devolução. Situação corrente —
+              não entra no SLA.
+            </p>
+          </div>
+          <div class="chart-card__head-acoes">
+            <button class="btn btn--ghost btn--sm so-adf" id="btn-abrir-ld">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>
+              Lista de Documentos
+            </button>
+            <div class="rodada-resumo" id="rodada-resumo"></div>
+          </div>
+        </div>
+
+        <div class="ld-progresso is-hidden" id="ld-progresso"></div>
+
+        <div class="chart-box chart-box--tall"><canvas id="chart-gargalos"></canvas></div>
+
+        <div class="segmented segmented--sm" id="rodada-toggle" role="group" aria-label="Filtro de ações">
+          <button class="segmented__btn is-active" data-acao="TODOS">Todos</button>
+          <button class="segmented__btn so-adf" data-acao="nao-enviado">Não enviados</button>
+          <button class="segmented__btn" data-acao="responder">Responder</button>
+          <button class="segmented__btn" data-acao="cobrar">Cobrar</button>
+          <button class="segmented__btn" data-acao="atrasado">Atrasados</button>
+          <button class="segmented__btn so-adf" data-acao="certificando">Certificando</button>
+          <button class="segmented__btn so-adf" data-acao="certificado">Certificados</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table data-table--rodada">
+            <thead>
+              <tr id="rodada-head">
+                <th>Fase</th><th>Equipamento</th><th>Fornecedor</th><th>Rev.</th>
+                <th>Com quem está</th><th>Desde</th><th>Prazo</th>
+                <th class="num">Dias</th><th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="rodada-body"></tbody>
+          </table>
+        </div>
+        <div class="empty is-hidden" id="rodada-vazio">
+          <p class="muted">Nenhum processo em andamento no filtro atual.</p>
+        </div>
+      </div>
+
+      <div class="card chart-card chart-card--full is-hidden" id="card-chart-fases">
+        <h3 class="card__title">Comparativo PATEC × ADF</h3>
+        <p class="muted small">Distribuição do tempo consumido em cada frente.</p>
+        <div class="chart-box"><canvas id="chart-fases"></canvas></div>
+      </div>
+    </div>
+
+    <!-- Tabela de ciclos -->
+    <div class="card card--flush">
+      <div class="table-meta">
+        <strong>Prazos por Ciclo (Equipamento × Fase)</strong>
+        <span class="muted small" id="ciclos-contagem"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table data-table--ciclos">
+          <thead>
+            <tr>
+              <th>Fase</th><th>Cliente</th><th>Projeto</th><th>Equipamento</th>
+              <th>Início</th><th>Previsão</th><th class="num">Períodos</th>
+              <th class="num">Eng.</th><th class="num">Forn.</th><th class="num">Cliente</th><th class="num">Bloq.</th>
+              <th>Status</th><th>Prazo</th>
+            </tr>
+          </thead>
+          <tbody id="ciclos-body"></tbody>
+        </table>
+      </div>
+      <div class="empty is-hidden" id="ciclos-vazio">
+        <p class="muted">Nenhum ciclo no filtro atual.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ======================================================================
+     MODAL: DETALHE DO REGISTRO
+     ================================================================== -->
+<div class="modal" id="modal-detalhe" hidden>
+  <div class="modal__backdrop" data-fechar></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="detalhe-titulo">
+    <header class="modal__head">
+      <h3 id="detalhe-titulo">Detalhe da Rodada</h3>
+      <button class="btn btn--ghost btn--icon" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+    <div class="modal__body" id="detalhe-corpo"></div>
+    <footer class="modal__foot">
+      <button class="btn btn--ghost" data-fechar>Fechar</button>
+      <!-- Só em ADF: acrescentar documento à MESMA remessa (mesmas datas). -->
+      <button class="btn btn--ghost is-hidden" id="detalhe-add-doc">Adicionar Documento a esta Remessa</button>
+      <button class="btn btn--secondary" id="detalhe-nova-rodada">Registrar Próxima Rodada</button>
+      <button class="btn btn--primary" id="detalhe-editar">Editar</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ======================================================================
+     MODAL: DETALHAMENTO DA ENGENHARIA POR DISCIPLINA
+     ================================================================== -->
+<div class="modal modal--lg" id="modal-disciplinas" hidden>
+  <div class="modal__backdrop" data-fechar></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="disc-titulo">
+    <header class="modal__head">
+      <div>
+        <h3 id="disc-titulo">Engenharia por Disciplina</h3>
+        <p class="muted small" id="disc-subtitulo"></p>
+      </div>
+      <button class="btn btn--ghost btn--icon" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="disc-kpis" id="disc-kpis"></div>
+
+      <div class="chart-box chart-box--disc">
+        <canvas id="chart-disciplinas"></canvas>
+      </div>
+
+      <div class="disc-split">
+        <div class="disc-split__lista">
+          <div class="disc-lista-head">
+            <div>
+              <h4>Períodos com a Engenharia</h4>
+              <p class="muted small">Clique em um período para distribuir os dias dele.</p>
+            </div>
+            <div class="segmented segmented--sm" id="disc-filtro" role="group" aria-label="Filtro de períodos">
+              <button class="segmented__btn is-active" data-filtro="TODOS">Todos</button>
+              <button class="segmented__btn" data-filtro="PENDENTES">Pendentes</button>
+            </div>
+          </div>
+          <div class="disc-tabela-wrap">
+            <table class="data-table data-table--disc">
+              <thead>
+                <tr>
+                  <th>Equipamento</th><th>Rev.</th><th>Período</th>
+                  <th class="num">Dias</th><th>Distribuição</th>
+                </tr>
+              </thead>
+              <tbody id="disc-periodos"></tbody>
+            </table>
+          </div>
+          <div class="empty is-hidden" id="disc-vazio">
+            <p class="muted">Nenhum período com a Engenharia no filtro atual.</p>
+          </div>
+        </div>
+
+        <div class="disc-split__editor">
+          <h4 id="disc-editor-titulo">Selecione um período</h4>
+          <p class="muted small" id="disc-editor-sub">
+            A lista ao lado mostra todos os períodos que creditam tempo à
+            Engenharia. Escolha um para ratear os dias entre as disciplinas.
+          </p>
+          <div id="disc-editor" class="is-hidden"></div>
+          <div class="disc-editor-acoes is-hidden" id="disc-editor-acoes">
+            <button class="btn btn--ghost btn--sm" id="disc-cancelar">Cancelar</button>
+            <button class="btn btn--primary btn--sm" id="disc-salvar">Salvar distribuição</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--ghost" data-fechar>Fechar</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ======================================================================
+     MODAL: LISTA DE DOCUMENTOS (ADF)
+
+     A LD é o ESCOPO combinado — tudo o que o fornecedor vai emitir. Ela vive
+     em um armazenamento próprio, separado dos registros: um documento
+     planejado e ainda não enviado não tem período, e forçá-lo a virar registro
+     poluiria o SLA e o ciclo de 60 dias.
+     ================================================================== -->
+<div class="modal modal--lg" id="modal-ld" hidden>
+  <div class="modal__backdrop" data-fechar></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="ld-titulo">
+    <header class="modal__head">
+      <div>
+        <h3 id="ld-titulo">Lista de Documentos — ADF</h3>
+        <p class="muted small">
+          O que o fornecedor se comprometeu a entregar. Serve para acompanhar
+          o que ainda <strong>não foi emitido</strong> — o resto o sistema
+          descobre sozinho a partir dos registros.
+        </p>
+      </div>
+      <button class="btn btn--ghost btn--icon" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="modal__body">
+      <fieldset class="fieldset">
+        <legend>Pacote de documentação</legend>
+        <div class="field field--full" id="wrap-ld-escopos">
+          <label for="ld-escopo">Lista</label>
+          <select id="ld-escopo"></select>
+          <small class="hint">
+            Escolha uma lista para editá-la, veja todas de uma vez, ou preencha
+            a identificação abaixo para começar uma nova.
+          </small>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="ld-cliente">Cliente <span class="req">*</span></label>
+            <input type="text" id="ld-cliente" list="dl-cliente" autocomplete="off" placeholder="EX: PETROBRAS">
+          </div>
+          <div class="field">
+            <label for="ld-projeto">Projeto <span class="req">*</span></label>
+            <input type="text" id="ld-projeto" list="dl-projeto" autocomplete="off" placeholder="EX: P-84 UTGCA">
+          </div>
+          <div class="field">
+            <label for="ld-equipamento">Equipamento / TAG <span class="req">*</span></label>
+            <input type="text" id="ld-equipamento" list="dl-equipamento" autocomplete="off" placeholder="EX: P-1201 A/B">
+          </div>
+          <div class="field">
+            <label for="ld-fornecedor">Fornecedor <span class="req">*</span></label>
+            <input type="text" id="ld-fornecedor" list="dl-fornecedor" autocomplete="off" placeholder="EX: SULZER">
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset" id="wrap-ld-novo">
+        <legend>Incluir documento</legend>
+        <div class="ld-nova-linha">
+          <div class="field">
+            <label for="ld-numeracao">Numeração</label>
+            <input type="text" id="ld-numeracao" autocomplete="off" placeholder="EX: DE-1201-001">
+          </div>
+          <div class="field">
+            <label for="ld-documento">Documento <span class="req">*</span></label>
+            <input type="text" id="ld-documento" list="dl-tipo-doc" autocomplete="off" placeholder="EX: DESENHO DIMENSIONAL">
+          </div>
+          <div class="field">
+            <label for="ld-revisao">Revisão</label>
+            <input type="text" id="ld-revisao" list="dl-revisao" autocomplete="off" placeholder="EX: REV 0">
+          </div>
+          <div class="field">
+            <label for="ld-status">Status</label>
+            <select id="ld-status"></select>
+          </div>
+          <div class="field field--btn">
+            <button class="btn btn--primary" id="ld-add-linha">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+              Incluir
+            </button>
+          </div>
+        </div>
+        <small class="hint">
+          Só o nome do documento é obrigatório. <kbd>Enter</kbd> inclui e deixa
+          o cursor pronto para o próximo. A <strong>revisão</strong> aqui é a
+          prevista de emissão — a que vale é sempre a do último período
+          registrado.
+        </small>
+
+        <details class="ld-colar">
+          <summary>Colar vários de uma vez (do Excel)</summary>
+          <p class="hint" style="margin:10px 0">
+            Um documento por linha. Aceita <code>NOME</code>,
+            <code>NUMERAÇÃO ⇥ NOME</code> e <code>NUMERAÇÃO ⇥ NOME ⇥ REV</code>
+            — o separador pode ser tabulação, <code>|</code> ou <code>;</code>.
+            Documentos já presentes na lista são ignorados.
+          </p>
+          <div class="field field--full">
+            <textarea id="ld-colar" rows="5" placeholder="DE-1201-001&#9;DESENHO DIMENSIONAL&#9;REV 0&#10;FD-1201-001&#9;FOLHA DE DADOS&#10;PLANO DE PINTURA"></textarea>
+          </div>
+          <div class="botoes-linha">
+            <button class="btn btn--secondary btn--sm" id="ld-adicionar">Adicionar à Lista</button>
+            <span class="muted small" id="ld-preview"></span>
+          </div>
+        </details>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend>Documentos <span class="muted" id="ld-contagem"></span></legend>
+        <p class="hint" style="margin:-6px 0 12px">
+          <strong>Status</strong> é o que você declara sobre o plano.
+          <strong>Situação</strong> o sistema calcula sozinho, a partir dos
+          períodos registrados — por isso ela não é editável.
+        </p>
+        <div class="table-wrap">
+          <table class="data-table data-table--ld">
+            <thead>
+              <tr id="ld-head">
+                <th>Numeração</th><th>Documento</th><th>Revisão</th>
+                <th>Status</th><th>Situação</th><th class="col-acoes">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="ld-body"></tbody>
+          </table>
+        </div>
+        <div class="empty is-hidden" id="ld-vazio">
+          <p class="muted">Nenhum documento nesta lista ainda.</p>
+        </div>
+      </fieldset>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--danger-ghost is-hidden" id="ld-limpar">Excluir esta lista</button>
+      <button class="btn btn--ghost" data-fechar>Fechar</button>
+      <button class="btn btn--secondary" id="ld-registrar">Registrar remessa com estes documentos</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ======================================================================
+     MODAL: CONFIGURAÇÕES
+     ================================================================== -->
+<div class="modal" id="modal-config" hidden>
+  <div class="modal__backdrop" data-fechar></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="config-titulo">
+    <header class="modal__head">
+      <h3 id="config-titulo">Configurações</h3>
+      <button class="btn btn--ghost btn--icon" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+    <div class="modal__body">
+
+      <fieldset class="fieldset">
+        <legend>Regras de cálculo</legend>
+
+        <div class="field">
+          <label for="cfg-prazo">Prazo do ciclo (dias corridos)</label>
+          <input type="number" id="cfg-prazo" min="1" max="999" step="1">
+        </div>
+
+        <div class="field">
+          <label for="cfg-atencao">Limiar de atenção do ciclo (dias restantes)</label>
+          <input type="number" id="cfg-atencao" min="0" max="365" step="1">
+          <small class="hint">Abaixo desse valor o ciclo é sinalizado em amarelo.</small>
+        </div>
+
+        <div class="fields">
+          <div class="field">
+            <label for="cfg-rodada-patec">Prazo da rodada — PATEC (dias corridos)</label>
+            <input type="number" id="cfg-rodada-patec" min="1" max="365" step="1">
+          </div>
+          <div class="field">
+            <label for="cfg-rodada-adf">Prazo da rodada — ADF (dias corridos)</label>
+            <input type="number" id="cfg-rodada-adf" min="1" max="365" step="1">
+          </div>
+          <div class="field">
+            <label for="cfg-atencao-rodada">Atenção da rodada (dias restantes)</label>
+            <input type="number" id="cfg-atencao-rodada" min="0" max="60" step="1">
+          </div>
+        </div>
+        <small class="hint">
+          Prazo de cada ida-e-volta, contado do início do período em aberto:
+          o fornecedor entrega em 17/08, você devolve até 24/08, ele responde
+          até 31/08. Alimenta o painel “Rodada Atual” do dashboard.
+        </small>
+
+        <div class="field">
+          <label for="cfg-unidade">Unidade de contagem dos SLAs</label>
+          <select id="cfg-unidade">
+            <option value="corridos">Dias corridos — todos os dias do calendário (padrão)</option>
+            <option value="uteis">Dias úteis — desconta sábados e domingos</option>
+          </select>
+          <small class="hint">Vale para todo o sistema: grade, dashboard e exportações.</small>
+        </div>
+
+        <div class="field">
+          <label for="cfg-contagem">Convenção de ponta</label>
+          <select id="cfg-contagem">
+            <option value="duracao">Duração — mesmo dia = 0 · 05/10 a 10/10 = 5 (padrão)</option>
+            <option value="inclusiva">Inclusiva — mesmo dia = 1 · 05/10 a 10/10 = 6</option>
+          </select>
+        </div>
+
+        <label class="switch">
+          <input type="checkbox" id="cfg-feriados">
+          <span>Descontar também feriados nacionais brasileiros</span>
+        </label>
+        <small class="hint">
+          Só tem efeito com a unidade em <strong>dias úteis</strong>. Inclui Carnaval,
+          Sexta-feira Santa e Corpus Christi, calculados pela Páscoa.
+        </small>
+
+        <div class="field">
+          <label for="cfg-feriados-custom">Feriados adicionais (um por linha, AAAA-MM-DD)</label>
+          <textarea id="cfg-feriados-custom" rows="4" placeholder="2026-01-25&#10;2026-07-09"></textarea>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend>Dados</legend>
+        <div class="botoes-linha">
+          <button class="btn btn--ghost" id="btn-exportar-json">Exportar JSON (backup)</button>
+          <button class="btn btn--ghost" id="btn-importar-json">Importar JSON</button>
+          <button class="btn btn--ghost" id="btn-seed">Carregar dados de exemplo</button>
+          <button class="btn btn--danger-ghost" id="btn-zerar">Apagar todos os dados</button>
+        </div>
+        <input type="file" id="input-json" accept="application/json,.json" hidden>
+        <p class="muted small" id="info-armazenamento"></p>
+      </fieldset>
+    </div>
+    <footer class="modal__foot">
+      <button class="btn btn--ghost" data-fechar>Cancelar</button>
+      <button class="btn btn--primary" id="btn-salvar-config">Salvar Configurações</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ======================================================================
+     MODAL: CONFIRMAÇÃO
+     ================================================================== -->
+<div class="modal modal--sm" id="modal-confirm" hidden>
+  <div class="modal__backdrop" data-fechar></div>
+  <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="confirm-titulo">
+    <header class="modal__head">
+      <h3 id="confirm-titulo">Confirmar</h3>
+    </header>
+    <div class="modal__body"><p id="confirm-msg"></p></div>
+    <footer class="modal__foot">
+      <button class="btn btn--ghost" data-fechar>Cancelar</button>
+      <button class="btn btn--danger" id="confirm-ok">Confirmar</button>
+    </footer>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<!-- Chart.js (CDN). Sem internet? Baixe o arquivo em vendor/ e troque o src. -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+<script src="js/config.js"></script>
+<script src="js/date-utils.js"></script>
+<script src="js/store.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ui-core.js"></script>
+<script src="js/disciplinas.js"></script>
+<script src="js/pausas.js"></script>
+<script src="js/lista-docs.js"></script>
+<script src="js/documentos.js"></script>
+<script src="js/form.js"></script>
+<script src="js/table.js"></script>
+<script src="js/dashboard.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
