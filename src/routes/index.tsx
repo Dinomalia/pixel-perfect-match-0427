@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { KanbanView, type GroupBy } from "@/components/planner/KanbanView";
 import { HomeView } from "@/components/planner/HomeView";
 import { DashboardView } from "@/components/planner/DashboardView";
+import { CronosView } from "@/components/planner/CronosView";
 import { TaskDialog } from "@/components/planner/TaskDialog";
 import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
 import { copyPath } from "@/components/planner/Shared";
@@ -695,13 +696,7 @@ function App({ onLogout }: { onLogout?: () => void }) {
         )}
         {view === "dashboard" && <DashboardView onEdit={openEdit} />}
         {view === "timeline" && <TimelineView onEdit={openEdit} />}
-        {view === "cronos" && (
-          <iframe
-            src="/cronos/index.html"
-            title="Cronos — iN Supplier"
-            className="h-[calc(100vh-140px)] min-h-[720px] w-full rounded-xl border border-border bg-card shadow-card"
-          />
-        )}
+        {view === "cronos" && <CronosView />}
         {view === "trash" && <TrashView />}
       </main>
       <TaskDialog open={open} onOpenChange={setOpen} task={editing} defaultStatus={defStatus} currentPersonId={me} />

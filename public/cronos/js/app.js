@@ -128,7 +128,7 @@
   function exportarJSON() {
     const ld = APP.ListaDocs.cache();
     const pacote = {
-      aplicacao: 'iN Supplier',
+      aplicacao: 'CRONOS',
       /* v2 acrescentou `lista_documentos`. A chave `registros` não mudou, então
          um backup v2 continua sendo lido por qualquer versão anterior — ela
          apenas ignora o campo novo. */
@@ -138,7 +138,7 @@
       registros: APP.Store.cache(),
       lista_documentos: ld
     };
-    UI.baixar('in-supplier-backup-' + UI.carimbo() + '.json',
+    UI.baixar('cronos-backup-' + UI.carimbo() + '.json',
       JSON.stringify(pacote, null, 2), 'application/json');
     UI.toast('Backup exportado',
       APP.Store.cache().length + ' registros · ' + ld.length + ' documentos planejados.', 'ok');
@@ -284,12 +284,25 @@
       if (this.files && this.files[0]) importarJSON(this.files[0]);
       this.value = '';
     });
+    const btnPlanilha = $('#btn-importar-planilha');
+    if (btnPlanilha) btnPlanilha.addEventListener('click', () => $('#input-planilha').click());
+    const btnPlanilhaCfg = $('#btn-importar-planilha-cfg');
+    if (btnPlanilhaCfg) btnPlanilhaCfg.addEventListener('click', () => $('#input-planilha').click());
+    const inputPlanilha = $('#input-planilha');
+    if (inputPlanilha) {
+      inputPlanilha.addEventListener('change', function () {
+        if (this.files && this.files[0] && APP.ImportarPlanilha) {
+          APP.ImportarPlanilha(this.files[0]);
+        }
+        this.value = '';
+      });
+    }
     $('#btn-seed').addEventListener('click', carregarSeed);
     $('#btn-zerar').addEventListener('click', zerarBase);
 
     /* 6. Aviso quando o Chart.js não carregou (sem internet). */
     if (typeof global.Chart === 'undefined') {
-      console.warn('[iN Supplier] Chart.js não carregou — os gráficos ficarão indisponíveis.');
+      console.warn('[CRONOS] Chart.js não carregou — os gráficos ficarão indisponíveis.');
     }
 
     /* 7. Primeira visita: oferece a massa de exemplo. */

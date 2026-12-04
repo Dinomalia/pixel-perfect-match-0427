@@ -586,7 +586,7 @@
 
     /* BOM + separador ";" => abre corretamente no Excel pt-BR. */
     const csv = '﻿' + cab.map(escapar).join(';') + '\r\n' + linhas.join('\r\n');
-    UI.baixar('in-supplier-' + UI.carimbo() + '.csv', csv, 'text/csv');
+    UI.baixar('cronos-' + UI.carimbo() + '.csv', csv, 'text/csv');
     UI.toast('CSV exportado', linhasVisiveis.length + ' linhas.', 'ok');
   }
 

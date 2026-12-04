@@ -12,50 +12,37 @@
  * 1. TOKENS
  * ========================================================== */
 :root {
-  /* Superfícies */
-  --bg:            #f4f6fa;
-  --bg-elev:       #ffffff;
-  --bg-sunken:     #eef1f7;
-  --bg-hover:      #f1f5f9;
-  --header-bg:     #0f172a;
-  --header-fg:     #e2e8f0;
+  /* Superfícies (alinhadas ao ProjectHub — Grená & Prata) */
+  --bg:            #edeff3;
+  --bg-elev:       #fcfcfd;
+  --bg-sunken:     #e4e7ed;
+  --bg-hover:      #f1ecf0;
+  --header-bg:     #4c1623;
+  --header-fg:     #f3f4f6;
 
   /* Texto */
-  --fg:            #0f172a;
-  --fg-muted:      #64748b;
-  --fg-subtle:     #94a3b8;
+  --fg:            #1b1718;
+  --fg-muted:      #636973;
+  --fg-subtle:     #8f95a0;
   --fg-invert:     #ffffff;
 
   /* Bordas */
-  --border:        #e2e8f0;
-  --border-strong: #cbd5e1;
+  --border:        #cfd4dc;
+  --border-strong: #b6bdc8;
 
-  /* -------------------------------------------------------------------
-   * Identidade visual SANDECH
-   * O vermelho da marca é usado APENAS como chrome (cabeçalho, aba ativa,
-   * botão primário, foco, filetes). Ele nunca entra na área dos gráficos:
-   * fica a ΔE 8–14 do laranja das séries, abaixo do piso de 15, e seria
-   * confundido com uma série de dados.
-   * ----------------------------------------------------------------- */
-  /* Valores AMOSTRADOS dos pixels da logo SANDECH anterior (marca vermelha em
-     faixas) — não estimados. As faixas iam de #8e282c a #eb3236, e #c82e32 é o
-     meio do gradiente. A logo atual é monocromática branca, então estes tons
-     seguem sendo a referência de identidade da marca. */
-  --sandech-red:       #c82e32;   /* tom principal — 5,39:1 no branco */
-  --sandech-red-light: #eb3236;   /* faixa mais clara da logo */
-  --sandech-red-dark:  #8e282c;   /* faixa mais escura da logo */
-  --sandech-red-ink:   #aa2c32;   /* texto sobre fundo claro — 6,74:1 */
-  --sandech-grafite:   #373435;   /* cinza exato do wordmark "sandech" */
+  /* Identidade visual Grená (ProjectHub) */
+  --sandech-red:       #6b1d2f;
+  --sandech-red-light: #8a293f;
+  --sandech-red-dark:  #4c1623;
+  --sandech-red-ink:   #6b1d2f;
+  --sandech-grafite:   #373435;
 
   /* Marca / semântica */
-  --brand:         #c82e32;
-  --brand-hover:   #8e282c;
-  --brand-soft:    #fdf2f2;
-  --brand-ring:    rgba(200, 46, 50, .18);
+  --brand:         #6b1d2f;
+  --brand-hover:   #4c1623;
+  --brand-soft:    #f8ecee;
+  --brand-ring:    rgba(107, 29, 47, .18);
 
-  /* Botao de confirmacao secundario: solido neutro, texto branco.
-     Branco sobre #334155 = 10,4:1. Nao usa vermelho (que e marca/risco) nem
-     os matizes das series dos graficos. */
   --btn-2:         #334155;
   --btn-2-hover:   #1e293b;
 
@@ -98,9 +85,21 @@
   --gap:        16px;
   --maxw:       1600px;
 
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 }
+
+.cronos-badge {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--header-fg);
+  flex-shrink: 0;
+}
+.cronos-badge svg { width: 20px; height: 20px; }
 
 html[data-tema="dark"] {
   --bg:            #0b1220;

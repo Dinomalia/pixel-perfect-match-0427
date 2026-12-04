@@ -3,22 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>iN Supplier — Gestão de Suprimentos</title>
-  <meta name="description" content="Plataforma de suprimentos da SANDECH: prazos e documentação técnica de engenharia (PATEC e ADF).">
-  <!-- Favicon: eco do "iN!" da logo — anel e letras claros sobre o azul do
-       cabeçalho, no mesmo vermelho da marca no ponto de exclamação. Inline,
-       sem arquivo externo. -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230f172a'/><circle cx='50' cy='50' r='36' fill='none' stroke='%23fff' stroke-width='5'/><rect x='30' y='38' width='9' height='30' fill='%23fff'/><circle cx='34.5' cy='30' r='5' fill='%23fff'/><path d='M46 68V38h9l11 18V38h9v30h-9L55 50v18z' fill='%23fff'/><rect x='78' y='36' width='8' height='20' fill='%23c82e32'/><circle cx='82' cy='63' r='4.5' fill='%23c82e32'/></svg>">
+  <title>CRONOS — Gestão de Suprimentos</title>
+  <meta name="description" content="CRONOS: prazos e documentação técnica de engenharia (PATEC e ADF).">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%234c1623'/><circle cx='50' cy='50' r='30' fill='none' stroke='%23f3f4f6' stroke-width='7'/><path d='M50 30v22l14 8' fill='none' stroke='%23f3f4f6' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/></svg>">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 
 <!-- Cabeçalho de marca visível apenas na impressão / exportação em PDF -->
 <div class="print-brand">
-  <img src="assets/SANDECH-iN-Logo.png" alt="SANDECH Engenharia">
   <div class="print-brand__texto">
-    <strong>iN Supplier — Gestão de Suprimentos</strong>
-    Documentação técnica de engenharia · SANDECH Engenharia
+    <strong>CRONOS — Gestão de Suprimentos</strong>
+    Documentação técnica de engenharia · Prazos e SLA
   </div>
 </div>
 
@@ -27,17 +26,11 @@
      ================================================================== -->
 <header class="app-header">
   <div class="app-header__brand">
-    <!-- A logo é traço branco sobre transparência, desenhada para fundo
-         escuro: vai direto sobre o cabeçalho, sem placa. Se o arquivo faltar,
-         o onerror troca por um fallback tipográfico da marca. -->
-    <div class="brand-plate">
-      <img src="assets/SANDECH-iN-Logo.png" alt="SANDECH Engenharia"
-           onerror="this.closest('.brand-plate').classList.add('sem-logo')">
-      <span class="brand-fallback">iN Supplier</span>
+    <div class="cronos-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
     </div>
-    <span class="brand-divisor" aria-hidden="true"></span>
     <div>
-      <h1>iN&nbsp;Supplier</h1>
+      <h1>CRONOS</h1>
       <p>Suprimentos · Prazos e documentação técnica de engenharia</p>
     </div>
   </div>
@@ -320,6 +313,10 @@
         <p class="muted">Histórico completo de períodos. Períodos sem data final aparecem com “—”: eles não entram no SLA.</p>
       </div>
       <div class="panel__head-actions">
+        <button class="btn btn--ghost" id="btn-importar-planilha">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M17 8l-5-5-5 5M12 3v12"></path></svg>
+          Importar Excel / CSV
+        </button>
         <button class="btn btn--ghost" id="btn-exportar-csv">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5M12 15V3"></path></svg>
           Exportar CSV
@@ -954,12 +951,14 @@
       <fieldset class="fieldset">
         <legend>Dados</legend>
         <div class="botoes-linha">
+          <button class="btn btn--ghost" id="btn-importar-planilha-cfg">Importar Excel / CSV</button>
           <button class="btn btn--ghost" id="btn-exportar-json">Exportar JSON (backup)</button>
           <button class="btn btn--ghost" id="btn-importar-json">Importar JSON</button>
           <button class="btn btn--ghost" id="btn-seed">Carregar dados de exemplo</button>
           <button class="btn btn--danger-ghost" id="btn-zerar">Apagar todos os dados</button>
         </div>
         <input type="file" id="input-json" accept="application/json,.json" hidden>
+        <input type="file" id="input-planilha" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
         <p class="muted small" id="info-armazenamento"></p>
       </fieldset>
     </div>
@@ -991,6 +990,7 @@
 
 <!-- Chart.js (CDN). Sem internet? Baixe o arquivo em vendor/ e troque o src. -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
 <script src="js/config.js"></script>
 <script src="js/date-utils.js"></script>
@@ -1005,6 +1005,7 @@
 <script src="js/table.js"></script>
 <script src="js/dashboard.js"></script>
 <script src="js/seed.js"></script>
+<script src="js/planner-bridge.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
