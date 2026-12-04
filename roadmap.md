@@ -21,3 +21,8 @@
 
 # Cloud compatibility
 - [x] Remove duplicate calls to nonexistent relational tables while preserving password-protected shared cloud persistence.
+
+# Selected security fixes
+- [x] Neutralize formulas in CRONOS CSV exports and verify the exported file.
+- [x] Remove persistent planner caches, revalidate restored sessions, and verify sign-out isolation.
+- [x] Run regression tests and mark only the two selected security findings as fixed.

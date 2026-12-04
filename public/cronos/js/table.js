@@ -527,6 +527,14 @@
    * Exportação CSV
    * =================================================================== */
 
+  function escapeCSVCell(value) {
+    const text = value === null || value === undefined ? '' : String(value);
+    // Quotes alone do not prevent Excel from interpreting imported text as formulas.
+    // Include leading whitespace/control characters, which spreadsheets may ignore.
+    const safe = /^[\s\u0000-\u001f\u007f]*[=+\-@]/u.test(text) ? "'" + text : text;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }
+
   function exportarCSV() {
     if (!linhasVisiveis.length) {
       UI.toast('Nada para exportar', 'Não há registros no filtro atual.', 'warn');
@@ -559,10 +567,7 @@
       };
     };
 
-    const escapar = (v) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return '"' + s.replace(/"/g, '""') + '"';
-    };
+    const escapar = escapeCSVCell;
 
     const linhas = linhasVisiveis.map((r) => [
       r.id_unico, r.fase, r.cliente, r.projeto, r.equipamento_tag, r.fornecedor,
@@ -789,5 +794,5 @@
     render();
   }
 
-  APP.Tabela = { init, render, abrirDetalhe };
+  APP.Tabela = { init, render, abrirDetalhe, escapeCSVCell };
 })(window);

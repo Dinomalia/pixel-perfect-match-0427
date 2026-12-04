@@ -1,6 +1,13 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectRevision, updateRevision, TasksProvider, useTasks, type Task } from "@/lib/tasks";
+
+import { saveCloudState } from "@/lib/cloudStorage";
+
+vi.mock("@/lib/cloudStorage", () => ({
+  loadCloudState: vi.fn(async () => ({ data: null, error: null })),
+  saveCloudState: vi.fn(async () => ({ error: null })),
+}));
 
 const document: Task = {
   id: "revisions", title: "Documento", projectCode: "PRJ-1420", docType: "DE",
@@ -12,7 +19,7 @@ const document: Task = {
   ],
 };
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
 
 describe("Revision integrity", () => {
   it("deleting a card moves all its revisions to trash without deleting collaborators and undo restores it", () => {
@@ -53,12 +60,12 @@ describe("Revision integrity", () => {
 
   it("provider selection never writes revision changes to persistence, and edits affect only the selected revision", async () => {
     const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
-    await waitFor(() => expect(localStorage.getItem("planner-bi-v2")).not.toBeNull());
-    const before = localStorage.getItem("planner-bi-v2");
+    await waitFor(() => expect(saveCloudState).toHaveBeenCalled());
+    const before = JSON.stringify(vi.mocked(saveCloudState).mock.calls);
     for (const rev of ["0", "A", "B", "0"]) {
       act(() => result.current.swapRevision("t2", rev));
       expect(result.current.tasks.find((t) => t.id === "t2")?.revision).toBe(rev);
-      expect(localStorage.getItem("planner-bi-v2")).toBe(before);
+      expect(JSON.stringify(vi.mocked(saveCloudState).mock.calls)).toBe(before);
     }
     act(() => result.current.moveTask("t2", "Elaboração"));
     act(() => result.current.swapRevision("t2", "B"));

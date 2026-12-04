@@ -20,3 +20,6 @@
 - Weekly GED imports retain documents with an explicit week or an emission date even without a forecast; preserve the blank forecast to avoid inventing deadlines.
 - Weekly emissions are matched to Kanban cards only through `src/lib/emissionCardMatch.ts` (code fields, then codes in titles, revision titles and the document folder name); cards rarely store `sandechCode`, so field-only matching misses them.
 - The weekly GED parser keeps every row with a document identity (SANDECH, else GRD, else title) and the import preview lists all rows; no row cap or code-only filter.
+
+- Keep planner records and timers in memory, persist records only to Cloud, and revalidate tab-scoped credentials on reload; this prevents shared-browser cache bypass after sign-out.
+- Neutralize formula-leading text before CSV quoting in CRONOS exports; CSV quoting alone does not stop spreadsheet formula execution.

@@ -114,7 +114,6 @@ describe("Imported descriptions and checklists", () => {
       expect(saved?.checklist).toEqual(fields.checklist);
       expect(saved?.history).toEqual(original.history);
     });
-    const stored = JSON.parse(localStorage.getItem("planner-bi-v2") ?? "{}") as { tasks?: Task[] };
-    expect(stored.tasks?.find((task) => task.id === "t2")?.checklist).toEqual(fields.checklist);
+    expect(localStorage.getItem("planner-bi-v2")).toBeNull();
   });
 });

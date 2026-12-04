@@ -9,30 +9,45 @@ import { verifyPlannerPassword } from "@/lib/api/planner.functions";
 const AUTH_KEY = "projecthub-auth-v2";
 let memoryPassword: string | null = null;
 
-export function isAuthenticated(): boolean {
-  if (typeof window === "undefined") return false;
-  if (memoryPassword) return true;
-  try {
-    return !!localStorage.getItem(AUTH_KEY);
-  } catch {
-    return false;
+// Project records never belong in persistent browser storage.
+export function clearLegacyPlannerCache(): void {
+  if (typeof window === "undefined") return;
+  for (const key of [AUTH_KEY, "projecthub-auth-v1", "planner-bi-v2", "projecthub-timer-v1"]) {
+    try { localStorage.removeItem(key); } catch {}
   }
 }
 
-export function getSessionPassword(): string | null {
-  if (typeof window === "undefined") return null;
-  if (memoryPassword) return memoryPassword;
+export async function restoreAuthentication(): Promise<boolean> {
+  clearLegacyPlannerCache();
+  if (typeof window === "undefined") return false;
+  let candidate: string | null = null;
+  try { candidate = sessionStorage.getItem(AUTH_KEY); } catch {}
+  if (!candidate) return false;
   try {
-    return localStorage.getItem(AUTH_KEY);
-  } catch {
-    return null;
-  }
+    const result = await verifyPlannerPassword({ data: { password: candidate } });
+    if (result.ok) {
+      memoryPassword = candidate;
+      return true;
+    }
+  } catch { /* Fail closed when verification is unavailable. */ }
+  clearAuthentication();
+  return false;
+}
+
+export function isAuthenticated(): boolean {
+  return typeof window !== "undefined" && memoryPassword !== null;
+}
+
+export function getSessionPassword(): string | null {
+  return typeof window === "undefined" ? null : memoryPassword;
 }
 
 export function clearAuthentication(): void {
   memoryPassword = null;
+  clearLegacyPlannerCache();
   try {
-    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem("projecthub-me-v1");
   } catch {}
 }
 
@@ -75,7 +90,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
     if (ok) {
       memoryPassword = clean;
       try {
-        localStorage.setItem(AUTH_KEY, clean);
+        sessionStorage.setItem(AUTH_KEY, clean);
       } catch {}
       setLoading(false);
       setAccepted(true);

@@ -26,7 +26,7 @@ import { copyPath } from "@/components/planner/Shared";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
 import { TrashView, useUndoShortcut } from "@/components/planner/Trash";
-import { LoginScreen, clearAuthentication, isAuthenticated } from "@/components/planner/LoginScreen";
+import { LoginScreen, clearAuthentication, restoreAuthentication } from "@/components/planner/LoginScreen";
 import { SelectPersonScreen } from "@/components/planner/SelectPersonScreen";
 
 const ME_KEY = "projecthub-me-v1";
@@ -35,8 +35,13 @@ function IndexPage() {
   const [authed, setAuthed] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   useEffect(() => {
-    setAuthed(isAuthenticated());
-    setAuthChecked(true);
+    let cancelled = false;
+    void restoreAuthentication().then((verified) => {
+      if (cancelled) return;
+      setAuthed(verified);
+      setAuthChecked(true);
+    });
+    return () => { cancelled = true; };
   }, []);
   if (!authChecked) {
     return (

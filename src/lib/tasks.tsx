@@ -564,8 +564,6 @@ type Ctx = {
 
 const g = globalThis as unknown as { __tasksCtx?: Context<Ctx | null> };
 const TasksContext = g.__tasksCtx ?? (g.__tasksCtx = createContext<Ctx | null>(null));
-const KEY = "planner-bi-v2";
-const TIMER_KEY = "projecthub-timer-v1";
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const [allTasks, setTasks] = useState<Task[]>(SEED_TASKS);
@@ -588,20 +586,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [mentionNotifications, setMentionNotifications] = useState<MentionNotification[]>([]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
-  const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(() => {
-    try {
-      const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TIMER_KEY) : null;
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { taskId?: string; startedAt?: number };
-      return parsed.taskId && typeof parsed.startedAt === "number" ? { taskId: parsed.taskId, startedAt: parsed.startedAt } : null;
-    } catch { return null; }
-  });
-  useEffect(() => {
-    try {
-      if (activeTimer) localStorage.setItem(TIMER_KEY, JSON.stringify(activeTimer));
-      else localStorage.removeItem(TIMER_KEY);
-    } catch { /* ignore */ }
-  }, [activeTimer]);
+  const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(null);
   const [companies, setCompanies] = useState<Company[]>(SEED_COMPANIES);
   const [people, setPeople] = useState<Person[]>(PEOPLE);
   registerPeople(people);
@@ -638,29 +623,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       customDocTypes: [] as DocType[],
       hiddenDocTypes: [] as string[],
     };
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (Array.isArray(d.tasks)) { const migrated = migrateHoldTasks(d.tasks); setTasks(migrated); initial.tasks = migrated; }
-        if (Array.isArray(d.projects)) { setProjects(d.projects); initial.projects = d.projects; }
-        if (Array.isArray(d.parentProjects)) { setParentProjects(d.parentProjects); initial.parentProjects = d.parentProjects; }
-        if (Array.isArray(d.projectPhases)) { setProjectPhases(d.projectPhases); initial.projectPhases = d.projectPhases; }
-        if (Array.isArray(d.stages) && d.stages.length > 0) { const normSt = normalizeStages(d.stages); setStages(normSt); initial.stages = normSt; }
-        if (Array.isArray(d.availableSubtags) && d.availableSubtags.length > 0) { const ensured = ensureCoreSubtags(d.availableSubtags); setAvailableSubtags(ensured); initial.availableSubtags = ensured; }
-        if (d.subtagColors && typeof d.subtagColors === "object") { const merged = { ...DEFAULT_SUBTAG_COLORS, ...d.subtagColors }; setSubtagColors(merged); initial.subtagColors = merged; }
-        if (Array.isArray(d.plannedEmissions)) { setPlannedEmissions(d.plannedEmissions); initial.plannedEmissions = d.plannedEmissions; }
-        if (Array.isArray(d.taskComments)) { setTaskComments(d.taskComments); initial.taskComments = d.taskComments; }
-        if (Array.isArray(d.mentionNotifications)) { setMentionNotifications(d.mentionNotifications); initial.mentionNotifications = d.mentionNotifications; }
-        if (Array.isArray(d.timeLogs)) { setTimeLogs(d.timeLogs); initial.timeLogs = d.timeLogs; }
-        if (Array.isArray(d.assignmentNotifications)) { setAssignmentNotifications(d.assignmentNotifications); initial.assignmentNotifications = d.assignmentNotifications; }
-        if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
-        if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
-        if (Array.isArray(d.people)) { const normP = normalizePeople(d.people); setPeople(normP); initial.people = normP; }
-        if (Array.isArray(d.customDocTypes)) { setCustomDocTypes(d.customDocTypes); initial.customDocTypes = d.customDocTypes; }
-        if (Array.isArray(d.hiddenDocTypes)) { setHiddenDocTypes(d.hiddenDocTypes); initial.hiddenDocTypes = d.hiddenDocTypes; }
-      }
-    } catch { }
     setLoaded(true);
 
     const applyRemote = (data: CloudPlannerPayload) => {
@@ -743,7 +705,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded) return;
     const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
-    localStorage.setItem(KEY, JSON.stringify(payload));
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
       skipNextCloudSave.current = false;
