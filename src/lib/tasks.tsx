@@ -691,6 +691,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const onVisibility = () => {
       if (document.visibilityState === "visible") syncFromCloud();
     };
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("projecthub-sync");
+      bc.onmessage = (ev) => {
+        if (ev.data && typeof ev.data === "object") {
+          applyRemote(ev.data as CloudPlannerPayload);
+        }
+      };
+    } catch {}
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -699,6 +708,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       window.clearInterval(pollId);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
+      try { bc?.close(); } catch {}
     };
   }, []);
 
@@ -717,6 +727,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       inFlightSaves.current += 1;
       lastLocalEditAt.current = Date.now();
       const serialized = JSON.stringify(payload);
+      try {
+        const bc = new BroadcastChannel("projecthub-sync");
+        bc.postMessage(payload);
+        bc.close();
+      } catch {}
       void saveCloudState(payload).then(({ error }) => {
         if (!error) lastCloudJson.current = serialized;
       }).finally(() => {
