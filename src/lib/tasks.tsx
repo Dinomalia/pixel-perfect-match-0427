@@ -108,7 +108,24 @@ export type ProjectPhase = { id: string; parentProjectId: string; name: string; 
 export type Project = { code: string; name: string; companyId: string; parentProjectId?: string; phaseId?: string };
 export type Person = { id: string; name: string; email: string; role: string };
 export type ChecklistItem = { id: string; text: string; done: boolean };
-export type TimeLog = { id: string; taskId: string; personId?: string | undefined; workDate: string; hours: number; notes?: string | undefined };
+export type TimeLog = {
+  id: string;
+  taskId: string;
+  personId?: string | undefined;
+  workDate: string;
+  hours: number;
+  notes?: string | undefined;
+  taskTitle?: string | undefined;
+  projectCode?: string | undefined;
+  sandechCode?: string | undefined;
+};
+export type StageEvent = {
+  id: string;
+  stage: string;
+  assignees: string[];
+  at: string;
+  by?: string | undefined;
+};
 export type AssignmentNotification = {
   id: string;
   taskId: string;
@@ -178,6 +195,9 @@ export type Task = {
   subtags?: string[] | undefined;
   personalOrder?: number | undefined;
   reopened?: boolean | undefined;
+  stageHistory?: StageEvent[] | undefined;
+  lastElaborators?: string[] | undefined;
+  plannedDays?: string[] | undefined;
   isLatestCompleted?: boolean | undefined;
 };
 
@@ -237,6 +257,54 @@ function applySnapshot(t: Task, s: RevisionSnapshot): Task {
     showChecklistOnCard: s.showChecklistOnCard,
     completedAt: s.completedAt,
     reopened: s.reopened,
+  };
+}
+
+function applyStageTransition(prev: Task | undefined, next: Task, actorName?: string): Task {
+  const isElab = next.status.trim().toLowerCase() === "elaboração";
+  const isQualidade = next.status.trim().toLowerCase() === "qualidade";
+  const prevElab =
+    prev?.lastElaborators?.length
+      ? prev.lastElaborators
+      : prev?.stageHistory?.slice().reverse().find((e) => e.stage.trim().toLowerCase() === "elaboração")?.assignees ??
+        (prev && prev.status.trim().toLowerCase() === "elaboração" ? prev.assignees : []);
+
+  let finalAssignees = [...next.assignees];
+  if (prev && prev.status !== next.status && isQualidade && prevElab.length > 0) {
+    finalAssignees = [...prevElab];
+  }
+
+  const lastElaborators =
+    isElab && finalAssignees.length > 0
+      ? [...finalAssignees]
+      : next.lastElaborators ?? (prevElab.length > 0 ? [...prevElab] : undefined);
+
+  const stageChanged = !prev || prev.status !== next.status;
+  const assigneesChanged =
+    !prev ||
+    prev.assignees.length !== finalAssignees.length ||
+    prev.assignees.some((id, i) => id !== finalAssignees[i]);
+
+  const baseHistory = next.stageHistory ?? prev?.stageHistory ?? [];
+  const stageHistory: StageEvent[] =
+    stageChanged || assigneesChanged
+      ? [
+          ...baseHistory,
+          {
+            id: `se${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            stage: next.status,
+            assignees: [...finalAssignees],
+            at: new Date().toISOString(),
+            ...(actorName ? { by: actorName } : {}),
+          },
+        ]
+      : baseHistory;
+
+  return {
+    ...next,
+    assignees: finalAssignees,
+    lastElaborators,
+    stageHistory,
   };
 }
 
@@ -373,6 +441,7 @@ type Filters = { search: string; company: string; project: string; phase: string
 
 type Ctx = {
   tasks: Task[];
+  allTasks: Task[];
   companies: Company[];
   projects: Project[];
   parentProjects: ParentProject[];
@@ -708,6 +777,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const undoRef = useRef<() => void>(() => { });
   const value: Ctx & { _undoImpl: () => void } = {
+    allTasks,
     trash, restore,
     purge: (item) => item.kind === "card" ? setTasks((ts) => ts.filter((x) => x.id !== item.id)) : setRevTrash((r) => r.filter((x) => x.id !== item.id)),
     purgeAll: () => {
@@ -817,7 +887,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const normalizedTask: Task = task.status.trim().toLowerCase() === "aprovado" && !task.completedAt
         ? { ...task, completedAt: new Date().toISOString() }
         : task;
-      setTasks((ts) => (ts.some((x) => x.id === normalizedTask.id) ? ts.map((x) => (x.id === normalizedTask.id ? updateRevision(x, normalizedTask) : x)) : [...ts, normalizedTask]));
+      let actorId = "";
+      try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
+      const actorName = people.find((p) => p.id === actorId)?.name;
+      const withHistory = applyStageTransition(prev, normalizedTask, actorName);
+      setTasks((ts) => (ts.some((x) => x.id === withHistory.id) ? ts.map((x) => (x.id === withHistory.id ? updateRevision(x, withHistory) : x)) : [...ts, withHistory]));
     },
     upsertManyTasks: (incoming) => setTasks((ts) => {
       const next = [...ts];
@@ -868,11 +942,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (x.id !== id) return x;
       const selected = selectRevision(x, activeRevisions[id]);
       const isAprovado = status.trim().toLowerCase() === "aprovado";
-      return updateRevision(x, {
-        ...selected,
-        status,
-        completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
-      });
+      let actorId = "";
+      try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
+      const actorName = people.find((p) => p.id === actorId)?.name;
+      const updated = applyStageTransition(
+        selected,
+        {
+          ...selected,
+          status,
+          completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
+        },
+        actorName,
+      );
+      return updateRevision(x, updated);
     })),
     reorderPersonalTasks: (orderedIds) => {
       const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
@@ -1091,11 +1173,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setMentionNotifications((prev) => prev.map((n) => (n.recipient_id === recipientId ? { ...n, is_read: true } : n)));
     },
     addTimeLog: (log) => {
-      const created: TimeLog = { ...log, id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}` };
+      const refTask = allTasks.find((t) => t.id === log.taskId);
+      const roundedHours = Math.round(log.hours * 100) / 100;
+      const created: TimeLog = {
+        ...log,
+        hours: roundedHours,
+        taskTitle: log.taskTitle ?? refTask?.title,
+        projectCode: log.projectCode ?? refTask?.projectCode,
+        sandechCode: log.sandechCode ?? refTask?.sandechCode,
+        id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
       setTimeLogs((ls) => [created, ...ls]);
       return created;
     },
-    updateTimeLog: (id, patch) => setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l))),
+    updateTimeLog: (id, patch) => setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch, ...(patch.hours !== undefined ? { hours: Math.round(patch.hours * 100) / 100 } : {}) } : l))),
     deleteTimeLog: (id) => setTimeLogs((ls) => ls.filter((l) => l.id !== id)),
     activeTimer,
     startTimer: (taskId) => {
@@ -1107,6 +1198,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
       const d = new Date();
       const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const refTask = allTasks.find((t) => t.id === activeTimer.taskId);
       const created: TimeLog = {
         id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         taskId: activeTimer.taskId,
@@ -1114,6 +1206,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         workDate,
         hours,
         notes: "Cronômetro automático",
+        taskTitle: refTask?.title,
+        projectCode: refTask?.projectCode,
+        sandechCode: refTask?.sandechCode,
       };
       setTimeLogs((ls) => [created, ...ls]);
       setActiveTimer(null);

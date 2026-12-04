@@ -55,6 +55,7 @@ function Kpi({
   );
 }
 
+const fmtHours = (h: number) => Number((Math.round(h * 100) / 100).toFixed(2));
 const localToday = () => format(new Date(), "yyyy-MM-dd");
 const OUTRO_TASK_ID = "__OUTRO__";
 const CORPORATIVO_TASK_ID = "__CORPORATIVO__";
@@ -71,7 +72,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, allTasks, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -270,9 +271,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     const h = Number(hoursInput.replace(",", "."));
     if (!workDate) { toast.error("Informe a data"); return; }
     if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1.5)"); return; }
-    addTimeLog({ taskId: activeDocId, personId: me, workDate, hours: Math.round(h * 100) / 100, notes: logNotes.trim() || undefined });
+    const rounded = fmtHours(h);
+    addTimeLog({ taskId: activeDocId, personId: me, workDate, hours: rounded, notes: logNotes.trim() || undefined });
     setLogNotes("");
-    toast.success(`${h}h registradas!`);
+    toast.success(`${rounded}h registradas!`);
   };
 
   // Personalized time logs for selected collaborator
@@ -303,24 +305,27 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   }, [myTimeLogs, weekDays]);
 
   const weeklyByDoc = useMemo(() => {
-    const map = new Map<string, { taskId: string; corpLabel?: string | undefined; task: Task | undefined; byDay: Record<string, number>; total: number }>();
+    const map = new Map<string, { taskId: string; corpLabel?: string | undefined; task: Task | undefined; fallbackTitle?: string | undefined; fallbackCode?: string | undefined; byDay: Record<string, number>; total: number }>();
     for (const log of weekLogs) {
       const corp = isCorpId(log.taskId);
       const corpLabel = corp ? (log.notes?.trim() || "Atividade corporativa") : undefined;
       const key = corp ? `${CORPORATIVO_TASK_ID}::${corpLabel}` : log.taskId;
+      const refTask = corp ? undefined : allTasks.find((t) => t.id === log.taskId);
       const entry = map.get(key) ?? {
         taskId: log.taskId,
         corpLabel,
-        task: corp ? undefined : tasks.find((t) => t.id === log.taskId),
+        task: refTask,
+        fallbackTitle: log.taskTitle,
+        fallbackCode: log.sandechCode || log.projectCode,
         byDay: {} as Record<string, number>,
         total: 0,
       };
-      entry.byDay[log.workDate] = (entry.byDay[log.workDate] ?? 0) + log.hours;
-      entry.total = Math.round((entry.total + log.hours) * 100) / 100;
+      entry.byDay[log.workDate] = fmtHours((entry.byDay[log.workDate] ?? 0) + log.hours);
+      entry.total = fmtHours(entry.total + log.hours);
       map.set(key, entry);
     }
     return [...map.entries()].map(([rowKey, v]) => ({ rowKey, ...v })).sort((a, b) => b.total - a.total);
-  }, [weekLogs, tasks]);
+  }, [weekLogs, allTasks]);
 
   const weekTotalHours = useMemo(() => Math.round(weeklyByDoc.reduce((acc, r) => acc + r.total, 0) * 100) / 100, [weeklyByDoc]);
 
@@ -330,10 +335,12 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     const cols = ["Projeto", "Documento", "Total (h)"].join("\t");
     const lines = weeklyByDoc.map((r) => {
       const corp = isCorpId(r.taskId);
-      const project = corp ? "CORPORATIVO" : (r.task?.projectCode ?? "—");
+      const project = corp ? "CORPORATIVO" : (r.task?.projectCode ?? r.fallbackCode ?? "—");
+      const docTitle = r.task?.title ?? r.fallbackTitle;
+      const docCode = r.task?.sandechCode ?? r.fallbackCode;
       const doc = corp
         ? (r.corpLabel ?? "Atividade corporativa")
-        : (r.task ? `${r.task.sandechCode ? `${r.task.sandechCode} - ` : ""}${r.task.title}` : "Documento removido");
+        : (docTitle ? `${docCode ? `${docCode} - ` : ""}${docTitle}` : `Documento (${r.taskId})`);
       return [project, doc, String(r.total).replace(".", ",")].join("\t");
     });
     const footer = `Total Geral da Semana: ${String(weekTotalHours).replace(".", ",")} h`;
@@ -948,9 +955,12 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {myTimeLogs.slice(0, 10).map((l) => {
                   const isCorp = isCorpId(l.taskId);
-                  const t = isCorp ? null : tasks.find((x) => x.id === l.taskId);
+                  const t = isCorp ? null : allTasks.find((x) => x.id === l.taskId);
                   const isEditing = editingLogId === l.id;
-                  const titleLabel = isCorp ? `CORPORATIVO${l.notes ? ` · ${l.notes}` : ""}` : (t?.title ?? "Documento");
+                  const resolvedTitle = t?.title ?? l.taskTitle;
+                  const titleLabel = isCorp
+                    ? `CORPORATIVO${l.notes ? ` · ${l.notes}` : ""}`
+                    : (resolvedTitle ? `${resolvedTitle}${t?.deletedAt ? " (excluído)" : ""}` : `Documento (${l.taskId})`);
                   return (
                     <div key={l.id} className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
                       {isEditing ? (
@@ -1013,7 +1023,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">{titleLabel}</p>
-                            <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{l.hours}h</b>{!isCorp && l.notes ? ` · ${l.notes}` : ""}</p>
+                            <p className="text-[11px] text-muted-foreground">{l.workDate.split("-").reverse().join("/")} · <b>{fmtHours(l.hours)}h</b>{!isCorp && l.notes ? ` · ${l.notes}` : ""}</p>
                           </div>
                           <div className="flex shrink-0 items-center gap-0.5">
                             <Button
@@ -1079,15 +1089,19 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 {weeklyByDoc.map((row) => (
                   <tr key={row.rowKey}>
                     <td className="max-w-[220px] py-2.5 pr-3">
-                      <p className="truncate font-medium text-foreground">{isCorpId(row.taskId) ? (row.corpLabel ?? "Atividade corporativa") : (row.task?.title ?? "Documento removido")}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">{isCorpId(row.taskId) ? "CORPORATIVO" : (row.task?.sandechCode || row.task?.projectCode)}</p>
+                      <p className="truncate font-medium text-foreground">
+                        {isCorpId(row.taskId)
+                          ? (row.corpLabel ?? "Atividade corporativa")
+                          : ((row.task?.title ?? row.fallbackTitle ?? `Documento (${row.taskId})`) + (row.task?.deletedAt ? " (excluído)" : ""))}
+                      </p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">{isCorpId(row.taskId) ? "CORPORATIVO" : (row.task?.sandechCode || row.task?.projectCode || row.fallbackCode || "—")}</p>
                     </td>
                     {weekDays.map((d) => (
                       <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">
-                        {row.byDay[d.key] ? <span className="font-semibold text-primary">{row.byDay[d.key]}h</span> : <span className="text-muted-foreground/50">—</span>}
+                        {row.byDay[d.key] ? <span className="font-semibold text-primary">{fmtHours(row.byDay[d.key]!)}h</span> : <span className="text-muted-foreground/50">—</span>}
                       </td>
                     ))}
-                    <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-foreground">{row.total}h</td>
+                    <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-foreground">{fmtHours(row.total)}h</td>
                   </tr>
                 ))}
                 {weeklyByDoc.length === 0 && (

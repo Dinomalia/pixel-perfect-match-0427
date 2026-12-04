@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { addDays, differenceInCalendarDays, format, isWeekend, parseISO } from "date-fns";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Search, Upload, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { fmtDate, getStageColor, getStatusStyle, initials, personById, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { fmtDate, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { usePlannedEmissions } from "@/lib/plannedEmissions";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
 import { EmissionsView } from "./EmissionsView";
@@ -25,12 +28,87 @@ function useToday() {
   return today;
 }
 
+const PERSON_PALETTE = [
+  "#6b1d2f", "#2563eb", "#059669", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4f46e5",
+];
+
+function personColor(personId: string | undefined, allIds: string[]): string {
+  if (!personId) return "#cbd5e1";
+  const idx = allIds.indexOf(personId);
+  return PERSON_PALETTE[(idx >= 0 ? idx : 0) % PERSON_PALETTE.length]!;
+}
+
+// Feriados nacionais + SP / RJ fixos e móveis comuns
+function easterSunday(year: number): Date {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month, day);
+}
+
+function getHolidayName(d: Date): string | null {
+  const y = d.getFullYear();
+  const mmdd = format(d, "MM-dd");
+  const fixed: Record<string, string> = {
+    "01-01": "Confraternização Universal",
+    "01-20": "São Sebastião (RJ)",
+    "01-25": "Aniversário de São Paulo (SP)",
+    "04-21": "Tiradentes",
+    "04-23": "São Jorge (RJ)",
+    "05-01": "Dia do Trabalho",
+    "07-09": "Revolução Constitucionalista (SP)",
+    "09-07": "Independência do Brasil",
+    "10-12": "Nossa Sra. Aparecida",
+    "11-02": "Finados",
+    "11-15": "Proclamação da República",
+    "11-20": "Consciência Negra",
+    "12-25": "Natal",
+  };
+  if (fixed[mmdd]) return fixed[mmdd]!;
+  const easter = easterSunday(y);
+  const key = dateKey(d);
+  if (key === dateKey(addDays(easter, -47))) return "Carnaval";
+  if (key === dateKey(addDays(easter, -2))) return "Sexta-feira Santa";
+  if (key === dateKey(addDays(easter, 60))) return "Corpus Christi";
+  return null;
+}
+
+type SortCol = "title" | "status" | "start" | "due" | null;
+type SortDir = "asc" | "desc";
+
+type BarDrag = {
+  taskId: string;
+  mode: "move" | "start" | "end";
+  originX: number;
+  origStart: string;
+  origDue: string;
+  deltaDays: number;
+};
+
+type CellPaint = {
+  taskId: string;
+  adding: boolean;
+  visited: Set<string>;
+};
+
 export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
-  const { filtered, people, projects, stages, companyOf, phaseOf } = useTasks();
+  const { filtered, people, projects, stages, availableSubtags, companyOf, phaseOf, upsertTask, moveTask } = useTasks();
   const today = useToday();
   const [offset, setOffset] = useState(0);
   const [zoom, setZoom] = useState<"day" | "week">("day");
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [sideW, setSideW] = useState(480);
   const [fullscreen, setFullscreen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<Task | null>(null);
@@ -38,6 +116,28 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [importEmissionsOpen, setImportEmissionsOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const { emissions, loading: emissionsLoading, upsertBatch, deleteWeek } = usePlannedEmissions();
+
+  // MECRON filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("active"); // "active" | "all" | stageName
+  const [tagFilter, setTagFilter] = useState("all");
+  const [personFilter, setPersonFilter] = useState("all");
+  const [onlyPlanned, setOnlyPlanned] = useState(false);
+  const [includeCompleted, setIncludeCompleted] = useState(false);
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
+
+  // Sorting & bulk selection
+  const [sortCol, setSortCol] = useState<SortCol>(null);
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState("Elaboração");
+
+  // Interactive bar drag & day-cell paint
+  const [barDrag, setBarDrag] = useState<BarDrag | null>(null);
+  const [cellPaint, setCellPaint] = useState<CellPaint | null>(null);
+  const lastDayClickRef = useRef<{ taskId: string; day: string } | null>(null);
+  const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -48,12 +148,22 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen, detail]);
 
-  const days = zoom === "day" ? 42 : 70;
-  const dayWidth = zoom === "day" ? 32 : 18;
-  const sideW = sidebarHidden ? 0 : 320;
-  const rowH = 42;
+  const dayWidth = zoom === "day" ? 32 : 20;
+  const rowH = 44;
 
-  const start = useMemo(() => (today ? addDays(weekStart(today), offset - 7) : new Date()), [today, offset]);
+  const start = useMemo(() => {
+    if (rangeStart && isValid(parseISO(rangeStart))) return parseISO(rangeStart);
+    return today ? addDays(weekStart(today), offset - 7) : new Date();
+  }, [today, offset, rangeStart]);
+
+  const days = useMemo(() => {
+    if (rangeStart && rangeEnd && isValid(parseISO(rangeStart)) && isValid(parseISO(rangeEnd))) {
+      const diff = differenceInCalendarDays(parseISO(rangeEnd), parseISO(rangeStart)) + 1;
+      return Math.min(180, Math.max(7, diff));
+    }
+    return zoom === "day" ? 42 : 70;
+  }, [rangeStart, rangeEnd, zoom]);
+
   const dates = useMemo(() => Array.from({ length: days }, (_, i) => addDays(start, i)), [start, days]);
 
   const monthSpans = useMemo(() => {
@@ -67,30 +177,179 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     return spans;
   }, [dates]);
 
+  const personIds = useMemo(() => people.map((p) => p.id), [people]);
+
+  // Global pointer handlers for resizing sidebar, dragging bars, and painting day cells
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (resizingRef.current) {
+        const nextW = Math.min(760, Math.max(300, resizingRef.current.startW + (e.clientX - resizingRef.current.startX)));
+        setSideW(nextW);
+        return;
+      }
+      if (barDrag) {
+        const deltaDays = Math.round((e.clientX - barDrag.originX) / dayWidth);
+        if (deltaDays !== barDrag.deltaDays) {
+          setBarDrag((prev) => (prev ? { ...prev, deltaDays } : null));
+        }
+      }
+    };
+
+    const onUp = () => {
+      if (resizingRef.current) {
+        resizingRef.current = null;
+      }
+      if (barDrag) {
+        const task = filtered.find((t) => t.id === barDrag.taskId);
+        if (task && barDrag.deltaDays !== 0) {
+          let nextStart = barDrag.origStart;
+          let nextDue = barDrag.origDue;
+          if (barDrag.mode === "move") {
+            nextStart = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
+            nextDue = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
+          } else if (barDrag.mode === "start") {
+            const candidate = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
+            nextStart = candidate <= barDrag.origDue ? candidate : barDrag.origDue;
+          } else if (barDrag.mode === "end") {
+            const candidate = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
+            nextDue = candidate >= barDrag.origStart ? candidate : barDrag.origStart;
+          }
+          upsertTask({ ...task, startDate: nextStart, dueDate: nextDue });
+          toast.success(`Prazo atualizado: ${fmtDate(nextStart)} → ${fmtDate(nextDue)}`);
+        }
+        setBarDrag(null);
+      }
+      if (cellPaint) {
+        setCellPaint(null);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [barDrag, cellPaint, dayWidth, filtered, upsertTask]);
+
   if (!today) return <p className="py-8 text-sm text-muted-foreground">Carregando cronograma…</p>;
 
-  const live = filtered.filter((t) => !t.deletedAt && !t.completedAt && !t.isLatestCompleted && t.dueDate);
-  const nameOf = (id: string) => people.find((p) => p.id === id)?.name;
+  const live = filtered.filter((t) => {
+    if (t.deletedAt || !t.dueDate) return false;
+    const isDone = Boolean(t.completedAt || t.isLatestCompleted || t.status === "Aprovado");
+    if (!includeCompleted && statusFilter !== "Aprovado" && statusFilter !== "all" && isDone) return false;
+    if (statusFilter === "active" && isDone) return false;
+    if (statusFilter !== "active" && statusFilter !== "all" && t.status !== statusFilter) return false;
+    if (personFilter === "none" && t.assignees.length > 0) return false;
+    if (personFilter !== "all" && personFilter !== "none" && !t.assignees.includes(personFilter)) return false;
+    if (tagFilter !== "all" && !(t.subtags ?? []).some((s) => s.toLowerCase() === tagFilter.toLowerCase())) return false;
+    if (onlyPlanned && !(t.plannedDays?.length || t.startDate)) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const hay = `${t.title} ${t.projectCode} ${t.docType} ${t.sandechCode ?? ""} ${t.clientCode ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
-  // Group by Project + Phase
-  const groupKeys = [...new Set(live.map((t) => `${t.projectCode}::${t.phaseId ?? ""}`))].sort();
+  const nameOf = (id: string) => people.find((p) => p.id === id)?.name;
+  const taskStartStr = (t: Task) => (t.startDate && isValid(parseISO(t.startDate)) ? t.startDate : dateKey(ganttStart(t)));
+
+  const cycleSort = (col: Exclude<SortCol, null>) => {
+    if (sortCol !== col) {
+      setSortCol(col);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortCol(null);
+    }
+  };
+
+  const sortList = (list: Task[]) => {
+    if (!sortCol) return [...list].sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+    const mul = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortCol === "title") return a.title.localeCompare(b.title) * mul;
+      if (sortCol === "status") return a.status.localeCompare(b.status) * mul;
+      if (sortCol === "start") return taskStartStr(a).localeCompare(taskStartStr(b)) * mul;
+      return a.dueDate.localeCompare(b.dueDate) * mul;
+    });
+  };
+
+  // Group by Project + Phase (unless sorted flat)
+  const groupKeys = sortCol
+    ? ["__SORTED__"]
+    : [...new Set(live.map((t) => `${t.projectCode}::${t.phaseId ?? ""}`))].sort();
+
   const groups = groupKeys.map((key) => {
+    if (key === "__SORTED__") {
+      return { key, code: "", phaseId: undefined, tasks: sortList(live) };
+    }
     const [code, phId] = key.split("::");
-    const list = live.filter((t) => t.projectCode === code && (t.phaseId ?? "") === (phId ?? "")).sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+    const list = sortList(live.filter((t) => t.projectCode === code && (t.phaseId ?? "") === (phId ?? "")));
     return { key, code: code!, phaseId: phId || undefined, tasks: list };
   });
 
-  const taskStartDate = (t: Task) => (t.startDate ? parseISO(t.startDate) : ganttStart(t));
   const todayIdx = differenceInCalendarDays(today, start);
+
+  const applyDayToggle = (task: Task, dayStr: string, forceAdd?: boolean) => {
+    const current = new Set(task.plannedDays ?? []);
+    const shouldAdd = forceAdd !== undefined ? forceAdd : !current.has(dayStr);
+    if (shouldAdd) current.add(dayStr);
+    else current.delete(dayStr);
+    upsertTask({ ...task, plannedDays: [...current].sort() });
+  };
+
+  const handleDayPointerDown = (e: React.PointerEvent, task: Task, dayStr: string) => {
+    e.stopPropagation();
+    if (e.shiftKey && lastDayClickRef.current?.taskId === task.id) {
+      const from = parseISO(lastDayClickRef.current.day);
+      const to = parseISO(dayStr);
+      if (isValid(from) && isValid(to)) {
+        const min = from <= to ? from : to;
+        const max = from <= to ? to : from;
+        const span = differenceInCalendarDays(max, min);
+        const next = new Set(task.plannedDays ?? []);
+        for (let i = 0; i <= Math.min(90, span); i++) {
+          next.add(dateKey(addDays(min, i)));
+        }
+        upsertTask({ ...task, plannedDays: [...next].sort() });
+        lastDayClickRef.current = { taskId: task.id, day: dayStr };
+        return;
+      }
+    }
+    const currentlyMarked = (task.plannedDays ?? []).includes(dayStr);
+    const adding = !currentlyMarked;
+    applyDayToggle(task, dayStr, adding);
+    lastDayClickRef.current = { taskId: task.id, day: dayStr };
+    setCellPaint({ taskId: task.id, adding, visited: new Set([dayStr]) });
+  };
+
+  const handleDayPointerEnter = (task: Task, dayStr: string) => {
+    if (!cellPaint || cellPaint.taskId !== task.id || cellPaint.visited.has(dayStr)) return;
+    cellPaint.visited.add(dayStr);
+    applyDayToggle(task, dayStr, cellPaint.adding);
+  };
+
+  const allVisibleSelected = live.length > 0 && live.every((t) => selectedIds.includes(t.id));
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) setSelectedIds([]);
+    else setSelectedIds(live.map((t) => t.id));
+  };
+
+  const SortIcon = ({ col }: { col: Exclude<SortCol, null> }) =>
+    sortCol !== col ? <ArrowUpDown className="h-3 w-3 opacity-50" /> : sortDir === "asc" ? <ArrowUp className="h-3 w-3 text-primary" /> : <ArrowDown className="h-3 w-3 text-primary" />;
 
   return (
     <section
       className={cn(
-        "space-y-4",
+        "space-y-3",
         fullscreen && "fixed inset-0 z-40 flex flex-col overflow-hidden bg-background p-4 sm:p-6",
       )}
       aria-label="Cronograma Gantt"
     >
+      {/* Cabeçalho principal */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
           <div>
@@ -126,9 +385,9 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                   <TabsTrigger value="week" className="text-xs">Semana</TabsTrigger>
                 </TabsList>
               </Tabs>
-              <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => setOffset((v) => v - 14)}><ChevronLeft /></Button>
-              <Button variant="outline" onClick={() => setOffset(0)}>Hoje</Button>
-              <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => setOffset((v) => v + 14)}><ChevronRight /></Button>
+              <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset((v) => v - 14); }}><ChevronLeft /></Button>
+              <Button variant="outline" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset(0); }}>Hoje</Button>
+              <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset((v) => v + 14); }}><ChevronRight /></Button>
               <Button
                 type="button"
                 variant={fullscreen ? "default" : "outline"}
@@ -155,231 +414,522 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
         />
       ) : (
         <>
+          {/* Barra de Filtros MECRON */}
+          <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-border bg-card p-3 shadow-xs">
+            <div className="min-w-[180px] flex-1 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Tarefa / Código</label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar documento, código..."
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+            </div>
 
-      {/* Legenda de cores sincronizada com as etapas do Kanban */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
-        {stages.map((st) => (
-          <span key={st.id} className="inline-flex items-center gap-1.5 font-medium text-foreground">
-            <span className="size-2.5 rounded-full" style={{ backgroundColor: st.color }} />
-            {st.name}
-          </span>
-        ))}
-      </div>
+            <div className="w-40 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Status</label>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Em atividade</SelectItem>
+                  <SelectItem value="all">Todos</SelectItem>
+                  {stages.map((s) => <SelectItem key={s.id} value={s.name}>{s.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
 
-      <div
-        className={cn(
-          "kanban-scroll overflow-auto rounded-xl border border-border bg-card shadow-card",
-          fullscreen ? "min-h-0 flex-1" : "max-h-[72vh]",
-        )}
-        role="region"
-        aria-label="Gantt de documentos"
-        tabIndex={0}
-      >
-        <div style={{ minWidth: sideW + days * dayWidth }}>
-          {/* Cabeçalho agrupado por Mês/Ano + Dia */}
-          <div className="sticky top-0 z-30 flex border-b border-border bg-card">
-            {!sidebarHidden && (
-              <div
-                style={{ width: sideW }}
-                className="sticky left-0 z-40 flex shrink-0 items-center justify-between border-r border-border bg-card px-3 py-2 text-xs font-semibold uppercase text-muted-foreground"
-              >
-                <span>Projeto / Documento</span>
+            <div className="w-36 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Rótulos</label>
+              <Select value={tagFilter} onValueChange={setTagFilter}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  {availableSubtags.map((tag) => <SelectItem key={tag} value={tag}>{tag}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="w-44 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Atribuído a</label>
+              <Select value={personFilter} onValueChange={setPersonFilter}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="none">Sem responsável</SelectItem>
+                  {people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="w-36 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Início</label>
+              <Input type="date" value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} className="h-8 text-xs" />
+            </div>
+
+            <div className="w-36 space-y-1">
+              <label className="text-[11px] font-semibold uppercase text-muted-foreground">Término</label>
+              <Input type="date" value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} className="h-8 text-xs" />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pb-1 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                <input type="checkbox" checked={onlyPlanned} onChange={(e) => setOnlyPlanned(e.target.checked)} className="accent-primary" />
+                Só com planejamento
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                <input type="checkbox" checked={includeCompleted} onChange={(e) => setIncludeCompleted(e.target.checked)} className="accent-primary" />
+                Incluir concluídos
+              </label>
+              {(searchQuery || statusFilter !== "active" || tagFilter !== "all" || personFilter !== "all" || onlyPlanned || includeCompleted || rangeStart || rangeEnd) && (
                 <Button
                   type="button"
-                  size="icon"
+                  size="sm"
                   variant="ghost"
-                  className="h-6 w-6"
-                  title="Recolher painel lateral"
-                  aria-label="Recolher painel lateral"
-                  onClick={() => setSidebarHidden(true)}
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setStatusFilter("active");
+                    setTagFilter("all");
+                    setPersonFilter("all");
+                    setOnlyPlanned(false);
+                    setIncludeCompleted(false);
+                    setRangeStart("");
+                    setRangeEnd("");
+                  }}
                 >
-                  <PanelLeftClose className="h-4 w-4" />
+                  <X className="mr-1 h-3 w-3" />Limpar
                 </Button>
-              </div>
-            )}
-            <div className="flex flex-col">
-              <div className="flex border-b border-border bg-muted/40">
-                {monthSpans.map((m, idx) => (
-                  <div
-                    key={`${m.label}-${idx}`}
-                    style={{ width: m.count * dayWidth }}
-                    className="shrink-0 truncate border-r border-border px-2 py-1 text-[11px] font-semibold capitalize text-foreground"
-                  >
-                    {m.label}
-                  </div>
-                ))}
-              </div>
-              <div className="flex">
-                {dates.map((d) => {
-                  const isToday = dateKey(d) === dateKey(today);
-                  const weekend = isWeekend(d);
-                  return (
-                    <div
-                      key={dateKey(d)}
-                      style={{ width: dayWidth }}
-                      className={cn(
-                        "shrink-0 border-r border-border py-1 text-center text-[10px]",
-                        weekend && "bg-muted/60",
-                        isToday ? "bg-primary/15 font-bold text-primary" : "text-muted-foreground",
-                      )}
-                    >
-                      {zoom === "day" ? (
-                        <>
-                          <p className="capitalize">{format(d, "EEEEE", { locale: ptBR })}</p>
-                          <p>{format(d, "dd")}</p>
-                        </>
-                      ) : (
-                        <p>{d.getDay() === 1 ? format(d, "dd") : ""}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              )}
             </div>
           </div>
 
-          {groups.map((g) => {
-            const open = !collapsed[g.key];
-            const proj = projects.find((p) => p.code === g.code);
-            const phase = phaseOf(g.phaseId);
+          {/* Barra de ações em lote + Legenda */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-3">
+              {selectedIds.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-md bg-primary/10 px-2.5 py-1 text-foreground">
+                  <span className="font-semibold text-primary">{selectedIds.length} selecionada(s)</span>
+                  <Select value={bulkStatus} onValueChange={setBulkStatus}>
+                    <SelectTrigger className="h-7 w-36 bg-card text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {stages.map((s) => <SelectItem key={s.id} value={s.name}>{s.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      selectedIds.forEach((id) => moveTask(id, bulkStatus));
+                      toast.success(`${selectedIds.length} atividade(s) movida(s) para "${bulkStatus}"`);
+                      setSelectedIds([]);
+                    }}
+                  >
+                    Aplicar status
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedIds([])}>
+                    Cancelar
+                  </Button>
+                </div>
+              ) : (
+                <span className="text-[11px]">
+                  Clique ou arraste nos dias para marcar/desmarcar · <b>Shift+clique</b> preenche intervalo · Arraste a barra ou bordas para ajustar datas · Clique na tarefa para abrir checks
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-muted-foreground/30" />Fim de semana</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-amber-400/50" />Feriado SP/RJ</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary" />Dia marcado</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-4 rounded-sm bg-primary/25" />Intervalo</span>
+            </div>
+          </div>
 
-            // Summary bar range for project/phase group
-            const groupStarts = g.tasks.map((t) => differenceInCalendarDays(taskStartDate(t), start));
-            const groupEnds = g.tasks.map((t) => differenceInCalendarDays(parseISO(t.dueDate), start) + 1);
-            const gLeft = Math.max(0, Math.min(...groupStarts));
-            const gRight = Math.min(days, Math.max(...groupEnds));
-
-            return (
-              <div key={g.key}>
-                <div className="flex border-b border-border bg-muted/40">
-                  {!sidebarHidden && (
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      onClick={() => setCollapsed((c) => ({ ...c, [g.key]: open }))}
-                      style={{ width: sideW }}
-                      className="sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-muted/80 px-3 py-2 text-left text-xs font-bold"
-                    >
-                      {open ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
-                      <span className="truncate">
-                        {companyOf(g.code)?.name} • {g.code}{phase ? ` · ${phase.name}` : ""}
-                      </span>
-                      <span className="ml-auto shrink-0 rounded-full bg-card px-1.5 text-[10px] font-medium text-muted-foreground">{g.tasks.length}</span>
+          <div
+            className={cn(
+              "kanban-scroll select-none overflow-auto rounded-xl border border-border bg-card shadow-card",
+              fullscreen ? "min-h-0 flex-1" : "max-h-[70vh]",
+            )}
+            role="region"
+            aria-label="Gantt de documentos"
+            tabIndex={0}
+          >
+            <div style={{ minWidth: (sidebarHidden ? 0 : sideW) + days * dayWidth }}>
+              {/* Cabeçalho */}
+              <div className="sticky top-0 z-30 flex border-b border-border bg-card">
+                {!sidebarHidden && (
+                  <div
+                    style={{ width: sideW }}
+                    className="sticky left-0 z-40 relative flex shrink-0 items-center gap-1 border-r border-border bg-card px-2 py-2 text-[11px] font-semibold uppercase text-muted-foreground"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      title="Selecionar todas"
+                      className="mr-1 accent-primary"
+                    />
+                    <button type="button" onClick={() => cycleSort("title")} className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-foreground">
+                      <span>Tarefa</span><SortIcon col="title" />
                     </button>
-                  )}
-                  <div className="relative flex-1 py-2">
-                    {sidebarHidden && (
-                      <button
-                        type="button"
-                        onClick={() => setCollapsed((c) => ({ ...c, [g.key]: open }))}
-                        className="relative z-10 flex items-center gap-1.5 px-3 text-xs font-bold"
-                      >
-                        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                        {companyOf(g.code)?.name} • {g.code}{phase ? ` · ${phase.name}` : ""} ({g.tasks.length})
-                      </button>
-                    )}
-                    {gRight > gLeft && (
+                    <button type="button" onClick={() => cycleSort("status")} className="flex w-[106px] shrink-0 items-center gap-1 hover:text-foreground">
+                      <span>Status</span><SortIcon col="status" />
+                    </button>
+                    <button type="button" onClick={() => cycleSort("start")} className="flex w-[86px] shrink-0 items-center gap-1 hover:text-foreground">
+                      <span>Início</span><SortIcon col="start" />
+                    </button>
+                    <button type="button" onClick={() => cycleSort("due")} className="flex w-[86px] shrink-0 items-center gap-1 hover:text-foreground">
+                      <span>Fim</span><SortIcon col="due" />
+                    </button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-6 w-6 shrink-0"
+                      title="Recolher painel lateral"
+                      aria-label="Recolher painel lateral"
+                      onClick={() => setSidebarHidden(true)}
+                    >
+                      <PanelLeftClose className="h-3.5 w-3.5" />
+                    </Button>
+                    {/* Alça de redimensionamento */}
+                    <div
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        resizingRef.current = { startX: e.clientX, startW: sideW };
+                      }}
+                      onDoubleClick={() => setSideW(480)}
+                      title="Arraste para ajustar largura (duplo clique restaura)"
+                      className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary/40"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col">
+                  <div className="flex border-b border-border bg-muted/40">
+                    {monthSpans.map((m, idx) => (
                       <div
-                        className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/35"
-                        style={{ left: gLeft * dayWidth + 2, width: Math.max(6, (gRight - gLeft) * dayWidth - 4) }}
-                      />
-                    )}
+                        key={`${m.label}-${idx}`}
+                        style={{ width: m.count * dayWidth }}
+                        className="shrink-0 truncate border-r border-border px-2 py-1 text-[11px] font-semibold capitalize text-foreground"
+                      >
+                        {m.label}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex">
+                    {dates.map((d) => {
+                      const dKey = dateKey(d);
+                      const isToday = dKey === dateKey(today);
+                      const weekend = isWeekend(d);
+                      const holiday = getHolidayName(d);
+                      return (
+                        <div
+                          key={dKey}
+                          style={{ width: dayWidth }}
+                          title={holiday ?? undefined}
+                          className={cn(
+                            "shrink-0 border-r border-border py-1 text-center text-[10px]",
+                            weekend && "bg-muted/60",
+                            holiday && "bg-amber-400/20 text-amber-800 dark:text-amber-200",
+                            isToday ? "bg-primary/15 font-bold text-primary" : "text-muted-foreground",
+                          )}
+                        >
+                          {zoom === "day" ? (
+                            <>
+                              <p className="capitalize">{format(d, "EEEEE", { locale: ptBR })}</p>
+                              <p>{format(d, "dd")}</p>
+                            </>
+                          ) : (
+                            <p>{d.getDay() === 1 ? format(d, "dd") : ""}</p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
+              </div>
 
-                {open && g.tasks.map((t) => {
-                  const sDate = taskStartDate(t);
-                  const s = differenceInCalendarDays(sDate, start);
-                  const e = differenceInCalendarDays(parseISO(t.dueDate), start) + 1;
-                  const left = Math.max(0, s);
-                  const right = Math.min(days, e);
-                  const ownerNames = t.assignees.map((id) => nameOf(id)).filter(Boolean).join(", ") || "Sem responsável";
-                  const owner = t.assignees[0] ? nameOf(t.assignees[0]) : undefined;
-                  const barHex = getStageColor(t.status, stages);
-                  const compactLabel = `${t.docType} · ${t.sandechCode || t.projectCode}`;
+              {groups.map((g) => {
+                const open = g.key === "__SORTED__" ? true : !collapsed[g.key];
+                const proj = projects.find((p) => p.code === g.code);
+                const phase = phaseOf(g.phaseId);
 
-                  return (
-                    <div key={t.id} className="flex border-b border-border/80 hover:bg-muted/20" style={{ height: rowH }}>
-                      {!sidebarHidden && (
-                        <button
-                          type="button"
-                          onClick={() => setDetail(t)}
-                          style={{ width: sideW }}
-                          className="sticky left-0 z-20 flex shrink-0 items-center gap-2 border-r border-border bg-card py-1 pl-7 pr-3 text-left hover:bg-accent"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-mono text-[10px] font-semibold text-muted-foreground">
-                              [{t.docType}] {t.sandechCode || t.projectCode}
-                            </p>
-                            <p className="truncate text-xs font-medium">{t.title}</p>
-                          </div>
-                          {owner && (
-                            <span title={owner} className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 text-[9px] font-bold text-primary">
-                              {initials(owner)}
+                const groupStarts = g.tasks.map((t) => differenceInCalendarDays(parseISO(taskStartStr(t)), start));
+                const groupEnds = g.tasks.map((t) => differenceInCalendarDays(parseISO(t.dueDate), start) + 1);
+                const gLeft = g.tasks.length ? Math.max(0, Math.min(...groupStarts)) : 0;
+                const gRight = g.tasks.length ? Math.min(days, Math.max(...groupEnds)) : 0;
+
+                return (
+                  <div key={g.key}>
+                    {g.key !== "__SORTED__" && (
+                      <div className="flex border-b border-border bg-muted/40">
+                        {!sidebarHidden && (
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() => setCollapsed((c) => ({ ...c, [g.key]: open }))}
+                            style={{ width: sideW }}
+                            className="sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-muted/80 px-3 py-2 text-left text-xs font-bold"
+                          >
+                            {open ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
+                            <span className="truncate">
+                              {companyOf(g.code)?.name} • {g.code}{phase ? ` · ${phase.name}` : ""}
                             </span>
-                          )}
-                        </button>
-                      )}
-
-                      <div className="relative flex-1">
-                        <div className="pointer-events-none absolute inset-0 flex">
-                          {dates.map((d) => (
-                            <div
-                              key={dateKey(d)}
-                              style={{ width: dayWidth }}
-                              className={cn(
-                                "h-full shrink-0 border-r border-border/40",
-                                isWeekend(d) && "bg-muted/50",
-                              )}
-                            />
-                          ))}
-                        </div>
-
-                        {todayIdx >= 0 && todayIdx < days && (
-                          <div
-                            className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary/80"
-                            style={{ left: todayIdx * dayWidth + dayWidth / 2 }}
-                          />
+                            <span className="ml-auto shrink-0 rounded-full bg-card px-1.5 text-[10px] font-medium text-muted-foreground">{g.tasks.length}</span>
+                          </button>
                         )}
+                        <div className="relative flex-1 py-2">
+                          {sidebarHidden && (
+                            <button
+                              type="button"
+                              onClick={() => setCollapsed((c) => ({ ...c, [g.key]: open }))}
+                              className="relative z-10 flex items-center gap-1.5 px-3 text-xs font-bold"
+                            >
+                              {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                              {companyOf(g.code)?.name} • {g.code}{phase ? ` · ${phase.name}` : ""} ({g.tasks.length})
+                            </button>
+                          )}
+                          {gRight > gLeft && (
+                            <div
+                              className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary/35"
+                              style={{ left: gLeft * dayWidth + 2, width: Math.max(6, (gRight - gLeft) * dayWidth - 4) }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )}
 
-                        {right > left && (
-                          <Tooltip>
-                            <TooltipTrigger asChild>
+                    {open && g.tasks.map((t) => {
+                      const baseStartStr = taskStartStr(t);
+                      const isDraggingThis = barDrag?.taskId === t.id;
+                      const effStartStr =
+                        isDraggingThis && barDrag.mode === "move"
+                          ? dateKey(addDays(parseISO(baseStartStr), barDrag.deltaDays))
+                          : isDraggingThis && barDrag.mode === "start"
+                            ? dateKey(addDays(parseISO(baseStartStr), barDrag.deltaDays))
+                            : baseStartStr;
+                      const effDueStr =
+                        isDraggingThis && barDrag.mode === "move"
+                          ? dateKey(addDays(parseISO(t.dueDate), barDrag.deltaDays))
+                          : isDraggingThis && barDrag.mode === "end"
+                            ? dateKey(addDays(parseISO(t.dueDate), barDrag.deltaDays))
+                            : t.dueDate;
+
+                      const s = differenceInCalendarDays(parseISO(effStartStr), start);
+                      const e = differenceInCalendarDays(parseISO(effDueStr), start) + 1;
+                      const left = Math.max(0, s);
+                      const right = Math.min(days, e);
+                      const ownerNames = t.assignees.map((id) => nameOf(id)).filter(Boolean).join(", ") || "Sem responsável";
+                      const owner = t.assignees[0] ? nameOf(t.assignees[0]) : undefined;
+                      const dayColor = personColor(t.assignees[0], personIds);
+                      const barHex = getStageColor(t.status, stages);
+                      const plannedSet = new Set(t.plannedDays ?? []);
+                      const doneChecks = (t.checklist ?? []).filter((c) => c.done).length;
+                      const totalChecks = (t.checklist ?? []).length;
+
+                      return (
+                        <div key={t.id} className="flex border-b border-border/80 hover:bg-muted/20" style={{ height: rowH }}>
+                          {!sidebarHidden && (
+                            <div
+                              style={{ width: sideW }}
+                              className="sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-card px-2 py-1"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.includes(t.id)}
+                                onChange={(ev) =>
+                                  setSelectedIds((prev) =>
+                                    ev.target.checked ? [...prev, t.id] : prev.filter((id) => id !== t.id),
+                                  )
+                                }
+                                className="shrink-0 accent-primary"
+                              />
                               <button
                                 type="button"
                                 onClick={() => setDetail(t)}
-                                className="absolute top-1.5 z-10 flex h-7 items-center overflow-hidden rounded-md px-2 text-left text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
-                                style={{
-                                  left: left * dayWidth + 2,
-                                  width: Math.max(24, (right - left) * dayWidth - 4),
-                                  backgroundColor: barHex,
-                                }}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-accent"
+                                title="Abrir detalhes e checklist"
                               >
-                                <span className="truncate">{compactLabel}</span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-mono text-[10px] font-semibold text-muted-foreground">
+                                    [{t.docType}] {t.sandechCode || t.projectCode}
+                                    {totalChecks > 0 && (
+                                      <span className="ml-1.5 inline-flex items-center gap-0.5 text-primary">
+                                        <CheckSquare className="inline h-2.5 w-2.5" />{doneChecks}/{totalChecks}
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="truncate text-xs font-medium">{t.title}</p>
+                                </div>
+                                {owner && (
+                                  <span
+                                    title={ownerNames}
+                                    style={{ backgroundColor: dayColor }}
+                                    className="grid size-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
+                                  >
+                                    {initials(owner)}
+                                  </span>
+                                )}
                               </button>
-                            </TooltipTrigger>
-                            <TooltipContent className="max-w-xs space-y-1 p-3 text-xs">
-                              <p className="font-bold">{t.title}</p>
-                              <p className="text-muted-foreground">
-                                {companyOf(t.projectCode)?.name} · {proj?.code}{phase ? ` (${phase.name})` : ""}
-                              </p>
-                              <p><b>Status:</b> {t.status}</p>
-                              <p><b>Responsável:</b> {ownerNames}</p>
-                              <p><b>Período:</b> {fmtDate(dateKey(sDate))} até {fmtDate(t.dueDate)}</p>
-                            </TooltipContent>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+                              <div className="w-[104px] shrink-0">
+                                <Select value={t.status} onValueChange={(v) => moveTask(t.id, v)}>
+                                  <SelectTrigger className="h-7 px-1.5 text-[11px]"><SelectValue /></SelectTrigger>
+                                  <SelectContent>
+                                    {stages.map((st) => <SelectItem key={st.id} value={st.name} className="text-xs">{st.name}</SelectItem>)}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <input
+                                type="date"
+                                value={baseStartStr}
+                                onChange={(ev) => {
+                                  if (ev.target.value) upsertTask({ ...t, startDate: ev.target.value });
+                                }}
+                                aria-label="Data de início"
+                                className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
+                              />
+                              <input
+                                type="date"
+                                value={t.dueDate}
+                                onChange={(ev) => {
+                                  if (ev.target.value) upsertTask({ ...t, dueDate: ev.target.value });
+                                }}
+                                aria-label="Data final"
+                                className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
+                              />
+                            </div>
+                          )}
 
-      {live.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground">Nenhum documento para os filtros selecionados.</p>}
+                          <div className="relative flex-1">
+                            {/* Células clicáveis / arrastáveis por dia */}
+                            <div className="absolute inset-0 flex">
+                              {dates.map((d) => {
+                                const dKey = dateKey(d);
+                                const marked = plannedSet.has(dKey);
+                                const weekend = isWeekend(d);
+                                const holiday = getHolidayName(d);
+                                return (
+                                  <div
+                                    key={dKey}
+                                    style={{ width: dayWidth }}
+                                    onPointerDown={(ev) => handleDayPointerDown(ev, t, dKey)}
+                                    onPointerEnter={() => handleDayPointerEnter(t, dKey)}
+                                    title={`${fmtDate(dKey)}${holiday ? ` (${holiday})` : ""} — ${marked ? "Clique para remover dia" : "Clique para marcar dia"}`}
+                                    className={cn(
+                                      "relative h-full shrink-0 cursor-pointer border-r border-border/40 transition-colors hover:bg-primary/10",
+                                      weekend && "bg-muted/50",
+                                      holiday && "bg-amber-400/15",
+                                    )}
+                                  >
+                                    {marked && (
+                                      <span
+                                        style={{ backgroundColor: dayColor }}
+                                        className="absolute inset-x-1 top-1.5 bottom-1.5 rounded-sm shadow-xs ring-1 ring-black/10"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {todayIdx >= 0 && todayIdx < days && (
+                              <div
+                                className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary/80"
+                                style={{ left: todayIdx * dayWidth + dayWidth / 2 }}
+                              />
+                            )}
+
+                            {/* Barra mais clara do intervalo planejado (alça superior para mover; bordas para ajustar início/fim) */}
+                            {right > left && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <div
+                                    style={{
+                                      left: left * dayWidth + 2,
+                                      width: Math.max(20, (right - left) * dayWidth - 4),
+                                      backgroundColor: `${barHex}26`,
+                                      borderColor: barHex,
+                                    }}
+                                    className="pointer-events-none absolute bottom-1 top-1 z-10 flex items-stretch rounded border"
+                                  >
+                                    {/* Alça esquerda (alterar início) */}
+                                    <div
+                                      onPointerDown={(ev) => {
+                                        ev.stopPropagation();
+                                        setBarDrag({
+                                          taskId: t.id,
+                                          mode: "start",
+                                          originX: ev.clientX,
+                                          origStart: baseStartStr,
+                                          origDue: t.dueDate,
+                                          deltaDays: 0,
+                                        });
+                                      }}
+                                      title="Arraste para alterar Início"
+                                      className="pointer-events-auto h-full w-2 shrink-0 cursor-ew-resize rounded-l hover:bg-primary/50"
+                                    />
+                                    {/* Faixa superior para arrastar a barra inteira sem bloquear o clique nos quadrados de dia */}
+                                    <div
+                                      onPointerDown={(ev) => {
+                                        ev.stopPropagation();
+                                        setBarDrag({
+                                          taskId: t.id,
+                                          mode: "move",
+                                          originX: ev.clientX,
+                                          origStart: baseStartStr,
+                                          origDue: t.dueDate,
+                                          deltaDays: 0,
+                                        });
+                                      }}
+                                      title="Arraste pela borda superior para mover o período"
+                                      style={{ backgroundColor: `${barHex}80` }}
+                                      className="pointer-events-auto h-1.5 flex-1 cursor-grab active:cursor-grabbing"
+                                    />
+                                    {/* Alça direita (alterar fim / prazo) */}
+                                    <div
+                                      onPointerDown={(ev) => {
+                                        ev.stopPropagation();
+                                        setBarDrag({
+                                          taskId: t.id,
+                                          mode: "end",
+                                          originX: ev.clientX,
+                                          origStart: baseStartStr,
+                                          origDue: t.dueDate,
+                                          deltaDays: 0,
+                                        });
+                                      }}
+                                      title="Arraste para alterar Fim / Prazo"
+                                      className="pointer-events-auto h-full w-2 shrink-0 cursor-ew-resize rounded-r hover:bg-primary/50"
+                                    />
+                                  </div>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-xs space-y-1 p-3 text-xs">
+                                  <p className="font-bold">{t.title}</p>
+                                  <p className="text-muted-foreground">
+                                    {companyOf(t.projectCode)?.name} · {proj?.code ?? t.projectCode}{phase ? ` (${phase.name})` : ""}
+                                  </p>
+                                  <p><b>Status:</b> {t.status}</p>
+                                  <p><b>Responsável:</b> {ownerNames}</p>
+                                  <p><b>Período:</b> {fmtDate(effStartStr)} até {fmtDate(effDueStr)}</p>
+                                  <p><b>Dias marcados:</b> {(t.plannedDays ?? []).length}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {live.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground">Nenhum documento para os filtros selecionados.</p>}
         </>
       )}
       <TaskViewDialog task={detail} onClose={() => setDetail(null)} onEdit={onEdit} />

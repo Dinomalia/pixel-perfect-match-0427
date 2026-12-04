@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Tag, Trash2, Users, Briefcase, X } from "lucide-react";
+import { Building2, CalendarDays, Check, CheckCircle2, Copy, FileText, FolderOpen, Hash, History, Layers, Link2, MessageSquare, NotebookPen, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Tag, Trash2, Users, Briefcase, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -336,6 +336,39 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             )}
           </section>
           <div className="rounded-xl border border-border bg-card p-4 shadow-xs"><ChecklistEditor task={task} /></div>
+          <section className="rounded-xl border border-border bg-card p-4 shadow-xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <History className="h-3.5 w-3.5" />Histórico de Etapas & Responsáveis
+              </p>
+              {(task.lastElaborators?.length ?? 0) > 0 && (
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  Elaborado por: {task.lastElaborators!.map((id) => personById(id)?.name.split(" ")[0] ?? id).join(", ")}
+                </span>
+              )}
+            </div>
+            {(task.stageHistory?.length ?? 0) === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhuma movimentação registrada ainda. Ao mover entre etapas (Elaboração → Verificação → Em Aprovação → Qualidade), o histórico aparecerá aqui e retornará automaticamente para o(s) elaborador(es) ao entrar em Qualidade.</p>
+            ) : (
+              <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                {[...task.stageHistory!].reverse().map((ev) => {
+                  const who = ev.assignees.map((id) => personById(id)?.name ?? id).join(", ") || "Sem responsável";
+                  const when = new Date(ev.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+                  return (
+                    <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge status={ev.stage} />
+                        <span className="font-medium text-foreground">{who}</span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">
+                        {when}{ev.by ? ` · por ${ev.by.split(" ")[0]}` : ""}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
           </div>
           </div>
           {chatOpen && (
