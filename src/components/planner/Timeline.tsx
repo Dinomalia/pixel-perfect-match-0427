@@ -280,7 +280,14 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   };
 
   const sortList = (list: Task[]) => {
-    if (!sortCol) return [...list].sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+    if (!sortCol) {
+      return [...list].sort(
+        (x, y) =>
+          x.dueDate.localeCompare(y.dueDate) ||
+          taskStartStr(x).localeCompare(taskStartStr(y)) ||
+          x.title.localeCompare(y.title),
+      );
+    }
     const mul = sortDir === "asc" ? 1 : -1;
     return [...list].sort((a, b) => {
       if (sortCol === "title") return a.title.localeCompare(b.title) * mul;
@@ -290,19 +297,8 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     });
   };
 
-  // Group by Project + Phase (unless sorted flat)
-  const groupKeys = sortCol
-    ? ["__SORTED__"]
-    : [...new Set(live.map((t) => `${t.projectCode}::${t.phaseId ?? ""}`))].sort();
-
-  const groups = groupKeys.map((key) => {
-    if (key === "__SORTED__") {
-      return { key, code: "", phaseId: undefined, tasks: sortList(live) };
-    }
-    const [code, phId] = key.split("::");
-    const list = sortList(live.filter((t) => t.projectCode === code && (t.phaseId ?? "") === (phId ?? "")));
-    return { key, code: code!, phaseId: phId || undefined, tasks: list };
-  });
+  // Lista única em "escadinha" (sem agrupamento por projeto): entregas mais próximas no topo
+  const groups = [{ key: "__SORTED__", code: "", phaseId: undefined as string | undefined, tasks: sortList(live) }];
 
   const todayIdx = differenceInCalendarDays(today, start);
 
