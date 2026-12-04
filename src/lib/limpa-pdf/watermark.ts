@@ -20,7 +20,8 @@ export interface CleanReport {
   maxStreams: number;
 }
 
-const WM_ANNOTS = new Set(["/Watermark", "/Stamp", "/FreeText"]);
+// Apenas /Watermark é removido; comentários (/FreeText, /Text, /Popup, /Highlight, /Ink, /Stamp, etc.) são preservados.
+const WM_ANNOTS = new Set(["/Watermark"]);
 
 const toStr = (b: Uint8Array) => {
   let s = "";

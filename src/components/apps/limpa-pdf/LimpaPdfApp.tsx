@@ -10,7 +10,6 @@ function formatSize(n: number) {
 export function LimpaPdfApp() {
   const [tab, setTab] = useState<"structural" | "interactive">("structural");
   const [file, setFile] = useState<File | null>(null);
-  const [origUrl, setOrigUrl] = useState<string | null>(null);
   const [result, setResult] = useState<{ url: string; size: number; report: CleanReport } | null>(null);
   const [mode, setMode] = useState<CleanMode>("auto");
   const [busy, setBusy] = useState(false);
@@ -19,10 +18,8 @@ export function LimpaPdfApp() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const reset = () => {
-    if (origUrl) URL.revokeObjectURL(origUrl);
     if (result) URL.revokeObjectURL(result.url);
     setFile(null);
-    setOrigUrl(null);
     setResult(null);
     setError("");
     if (inputRef.current) inputRef.current.value = "";
@@ -55,7 +52,6 @@ export function LimpaPdfApp() {
     }
     reset();
     setFile(f);
-    setOrigUrl(URL.createObjectURL(f));
     void process(f, mode);
   };
 
@@ -214,26 +210,7 @@ export function LimpaPdfApp() {
             )}
           </section>
 
-          {origUrl && (
-            <section className="mt-8 grid gap-4 md:grid-cols-2">
-              <Preview title="Original" url={origUrl} />
-              <Preview title="Limpo" url={busy ? null : (result?.url ?? null)} />
-            </section>
-          )}
         </>
-      )}
-    </div>
-  );
-}
-
-function Preview({ title, url }: { title: string; url: string | null }) {
-  return (
-    <div className="overflow-hidden rounded-xl border bg-card">
-      <p className="border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">{title}</p>
-      {url ? (
-        <iframe key={url} src={url} title={title} className="h-[75vh] w-full bg-background" />
-      ) : (
-        <div className="flex h-[75vh] items-center justify-center text-sm text-muted-foreground">Gerando…</div>
       )}
     </div>
   );
