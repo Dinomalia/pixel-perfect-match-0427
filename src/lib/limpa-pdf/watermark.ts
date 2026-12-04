@@ -151,3 +151,137 @@ export async function cleanPdf(data: ArrayBuffer, mode: CleanMode): Promise<{ by
   const bytes = await doc.save();
   return { bytes, report: r };
 }
+
+export interface PdfObjectItem {
+  id: string;
+  kind: "form" | "artifact" | "annot";
+  label: string;
+  detail: string;
+  pages: number[];
+}
+
+export async function inspectPdfObjects(data: ArrayBuffer): Promise<PdfObjectItem[]> {
+  const doc = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
+  const ctx = doc.context;
+  const formMap = new Map<string, number[]>();
+  const artifactPages: number[] = [];
+  const annotMap = new Map<string, { subtype: string; pages: number[] }>();
+
+  const pages = doc.getPages();
+  pages.forEach((page, idx) => {
+    const pageNum = idx + 1;
+    const node = page.node;
+
+    const annots = node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    if (annots) {
+      for (let i = 0; i < annots.size(); i++) {
+        const a = annots.lookupMaybe(i, PDFDict);
+        const sub = a?.get(PDFName.of("Subtype"))?.toString();
+        if (sub === "/Watermark" || sub === "/Stamp") {
+          const key = `annot:${sub}`;
+          const cur = annotMap.get(key) ?? { subtype: sub, pages: [] };
+          if (!cur.pages.includes(pageNum)) cur.pages.push(pageNum);
+          annotMap.set(key, cur);
+        }
+      }
+    }
+
+    const xobj = node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+    if (xobj) {
+      for (const [k, v] of xobj.entries()) {
+        const s = v instanceof PDFRef ? ctx.lookup(v) : v;
+        if (s instanceof PDFStream && s.dict.get(PDFName.of("Subtype"))?.toString() === "/Form") {
+          const name = k.asString().slice(1);
+          const arr = formMap.get(name) ?? [];
+          if (!arr.includes(pageNum)) arr.push(pageNum);
+          formMap.set(name, arr);
+        }
+      }
+    }
+
+    const raw = node.get(PDFName.of("Contents"));
+    const resolved = raw instanceof PDFRef ? ctx.lookup(raw) : raw;
+    const refs = resolved instanceof PDFArray ? resolved.asArray() : resolved ? [raw] : [];
+    for (const ref of refs) {
+      const s = ref instanceof PDFRef ? ctx.lookup(ref) : ref;
+      if (!(s instanceof PDFStream)) continue;
+      if (/\/Artifact\b/.test(toStr(decode(s)))) {
+        if (!artifactPages.includes(pageNum)) artifactPages.push(pageNum);
+        break;
+      }
+    }
+  });
+
+  const items: PdfObjectItem[] = [];
+  for (const [, info] of annotMap) {
+    items.push({
+      id: `annot:${info.subtype}`,
+      kind: "annot",
+      label: `Anotação ${info.subtype}`,
+      detail: `Pág(s): ${info.pages.join(", ")}`,
+      pages: info.pages,
+    });
+  }
+  for (const [name, pList] of formMap) {
+    items.push({
+      id: `form:${name}`,
+      kind: "form",
+      label: `Objeto /${name}`,
+      detail: `Camada/Form · Pág(s): ${pList.join(", ")}`,
+      pages: pList,
+    });
+  }
+  if (artifactPages.length > 0) {
+    items.push({
+      id: "artifact:all",
+      kind: "artifact",
+      label: "Blocos /Artifact",
+      detail: `Pág(s): ${artifactPages.join(", ")}`,
+      pages: artifactPages,
+    });
+  }
+  return items;
+}
+
+export async function removeSelectedPdfObjects(data: ArrayBuffer, selectedIds: string[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
+  const ctx = doc.context;
+  const selSet = new Set(selectedIds);
+  const selectedForms = selectedIds.filter((id) => id.startsWith("form:")).map((id) => id.slice(5));
+  const removeArtifacts = selSet.has("artifact:all");
+
+  for (const page of doc.getPages()) {
+    const node = page.node;
+
+    const annots = node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    if (annots) {
+      const keep = PDFArray.withContext(ctx);
+      for (let i = 0; i < annots.size(); i++) {
+        const a = annots.lookupMaybe(i, PDFDict);
+        const sub = a?.get(PDFName.of("Subtype"))?.toString();
+        if (sub && selSet.has(`annot:${sub}`)) continue;
+        keep.push(annots.get(i));
+      }
+      if (keep.size()) node.set(PDFName.of("Annots"), keep);
+      else node.delete(PDFName.of("Annots"));
+    }
+
+    if (selectedForms.length > 0 || removeArtifacts) {
+      const raw = node.get(PDFName.of("Contents"));
+      const resolved = raw instanceof PDFRef ? ctx.lookup(raw) : raw;
+      const refs = resolved instanceof PDFArray ? resolved.asArray() : resolved ? [raw] : [];
+      const newRefs: PDFRef[] = [];
+      for (const ref of refs) {
+        const s = ref instanceof PDFRef ? ctx.lookup(ref) : ref;
+        if (!(s instanceof PDFStream)) continue;
+        let text = toStr(decode(s));
+        if (removeArtifacts) text = stripArtifacts(text).out;
+        if (selectedForms.length > 0) text = stripFormCalls(text, selectedForms).out;
+        newRefs.push(ctx.register(ctx.flateStream(toBytes(text))));
+      }
+      node.set(PDFName.of("Contents"), ctx.obj(newRefs));
+    }
+  }
+
+  return doc.save();
+}

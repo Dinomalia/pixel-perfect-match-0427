@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { brush, clearTintInRect, removeColor, type FillMode, type Rect, type RGB } from "@/lib/limpa-pdf/pixel-tools";
 import type { RasterPage } from "@/lib/limpa-pdf/pdf-raster";
+import type { PdfObjectItem } from "@/lib/limpa-pdf/watermark";
 
 type Tool = "picker" | "rect" | "brush";
 const MAX_HISTORY = 25;
 const clone = (i: ImageData) => new ImageData(new Uint8ClampedArray(i.data), i.width, i.height);
 
-export function InteractiveEditor() {
+export function InteractiveEditor({
+  sharedFile,
+  onSharedFileChange,
+  onClearShared,
+}: {
+  sharedFile?: File | null;
+  onSharedFileChange?: (f: File) => void;
+  onClearShared?: () => void;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [pages, setPages] = useState<RasterPage[]>([]);
+  const [pdfObjects, setPdfObjects] = useState<PdfObjectItem[]>([]);
+  const [selectedObjIds, setSelectedObjIds] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [tool, setTool] = useState<Tool>("picker");
   const [tol, setTol] = useState(15);
@@ -22,10 +33,28 @@ export function InteractiveEditor() {
   const inputRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const painting = useRef(false);
+  const loadedFileRef = useRef<File | null>(null);
   const page = pages[idx]!;
 
   const draw = useCallback(() => {
-    const c = canvasRef.current;
+    const downloadWithoutObjects = async () => {
+    if (!file || selectedObjIds.length === 0) return;
+    setBusy("Removendo objetos selecionados…");
+    try {
+      const { removeSelectedPdfObjects } = await import("@/lib/limpa-pdf/watermark");
+      const bytes = await removeSelectedPdfObjects(await file.arrayBuffer(), selectedObjIds);
+      const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = file.name.replace(/\.pdf$/i, "") + "-sem-objetos.pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const c = canvasRef.current;
     if (!c || !page) return;
     if (c.width !== page.current.width) c.width = page.current.width;
     if (c.height !== page.current.height) c.height = page.current.height;
@@ -66,23 +95,45 @@ export function InteractiveEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [undo]);
 
-  const load = async (f?: File | null) => {
+  const load = useCallback(async (f?: File | null, notifyParent = true) => {
     if (!f) return;
+    loadedFileRef.current = f;
     setFile(f);
+    if (notifyParent) onSharedFileChange?.(f);
     setPages([]);
+    setPdfObjects([]);
+    setSelectedObjIds([]);
     setIdx(0);
     setPicked(null);
     setBusy("Renderizando páginas…");
     try {
-      const { renderPdf } = await import("@/lib/limpa-pdf/pdf-raster");
-      setPages(await renderPdf(await f.arrayBuffer()));
+      const buf = await f.arrayBuffer();
+      const [{ renderPdf }, { inspectPdfObjects }] = await Promise.all([
+        import("@/lib/limpa-pdf/pdf-raster"),
+        import("@/lib/limpa-pdf/watermark"),
+      ]);
+      const [rendered, objs] = await Promise.all([renderPdf(buf.slice(0)), inspectPdfObjects(buf.slice(0))]);
+      setPages(rendered);
+      setPdfObjects(objs);
     } catch (e) {
       console.error(e);
       alert("Não foi possível abrir este PDF.");
     } finally {
       setBusy("");
     }
-  };
+  }, [onSharedFileChange]);
+
+  useEffect(() => {
+    if (sharedFile && sharedFile !== loadedFileRef.current) {
+      void load(sharedFile, false);
+    } else if (sharedFile === null && loadedFileRef.current !== null) {
+      loadedFileRef.current = null;
+      setFile(null);
+      setPages([]);
+      setPdfObjects([]);
+      setSelectedObjIds([]);
+    }
+  }, [sharedFile, load]);
 
   const pos = (e: React.PointerEvent) => {
     const c = canvasRef.current!;
@@ -156,6 +207,23 @@ export function InteractiveEditor() {
     }
   };
 
+  const downloadWithoutObjects = async () => {
+    if (!file || selectedObjIds.length === 0) return;
+    setBusy("Removendo objetos selecionados…");
+    try {
+      const { removeSelectedPdfObjects } = await import("@/lib/limpa-pdf/watermark");
+      const bytes = await removeSelectedPdfObjects(await file.arrayBuffer(), selectedObjIds);
+      const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = file.name.replace(/\.pdf$/i, "") + "-sem-objetos.pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const c = canvasRef.current;
   const scale = c ? c.getBoundingClientRect().width / c.width : 0;
   const btn = (on: boolean) => `rounded-lg border px-3 py-2 text-left text-sm transition-colors ${on ? "border-primary bg-accent text-foreground" : "border-input text-foreground hover:bg-muted"}`;
@@ -213,10 +281,45 @@ export function InteractiveEditor() {
           <button type="button" onClick={resetPage} className="rounded-lg border border-input px-3 py-2 text-sm text-foreground hover:bg-muted">Resetar Página</button>
         </div>
 
-        <button type="button" onClick={download} disabled={!!busy} className="w-full rounded-lg bg-success px-4 py-3 text-sm font-semibold text-success-foreground shadow-card hover:opacity-90 disabled:opacity-50">
-          {busy || "Baixar PDF Limpo"}
+        <button type="button" onClick={download} disabled={!!busy} className="w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-card hover:opacity-90 disabled:opacity-50">
+          {busy || "Baixar PDF Limpo (Canvas)"}
         </button>
-        <button type="button" onClick={() => { setPages([]); setFile(null); }} className="w-full rounded-lg border border-input px-4 py-2 text-sm text-foreground hover:bg-muted">Processar outro arquivo</button>
+        {pdfObjects.length > 0 && (
+          <div className="space-y-2 border-t border-border pt-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Objetos do PDF ({pdfObjects.length})</p>
+            <p className="text-[11px] text-muted-foreground">Selecione camadas/objetos (ex.: marca d&apos;água) para excluir preservando comentários:</p>
+            <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-xs">
+              {pdfObjects.map((obj) => {
+                const checked = selectedObjIds.includes(obj.id);
+                return (
+                  <label key={obj.id} className="flex cursor-pointer items-start gap-2 rounded border border-border/70 bg-muted/30 px-2 py-1.5 hover:bg-muted/60">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSelectedObjIds((prev) => (e.target.checked ? [...prev, obj.id] : prev.filter((x) => x !== obj.id)))
+                      }
+                      className="mt-0.5 accent-primary"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground">{obj.label}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground">{obj.detail}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              disabled={!selectedObjIds.length || !!busy}
+              onClick={downloadWithoutObjects}
+              className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+            >
+              Excluir Objetos Selecionados ({selectedObjIds.length})
+            </button>
+          </div>
+        )}
+        <button type="button" onClick={() => { setPages([]); setFile(null); setPdfObjects([]); setSelectedObjIds([]); loadedFileRef.current = null; onClearShared?.(); }} className="w-full rounded-lg border border-input px-4 py-2 text-sm text-foreground hover:bg-muted">Processar outro arquivo</button>
       </aside>
 
       <div className="min-w-0 space-y-2">

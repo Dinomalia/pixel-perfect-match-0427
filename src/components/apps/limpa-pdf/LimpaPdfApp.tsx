@@ -100,10 +100,16 @@ export function LimpaPdfApp() {
         ))}
       </div>
 
-      {tab === "interactive" ? (
-        <InteractiveEditor />
-      ) : (
-        <>
+      <div className={tab === "interactive" ? "block" : "hidden"}>
+        <InteractiveEditor
+          sharedFile={file}
+          onSharedFileChange={(f) => {
+            if (f !== file) pick(f);
+          }}
+          onClearShared={reset}
+        />
+      </div>
+      <div className={tab === "structural" ? "block" : "hidden"}>
           <section className="mx-auto max-w-lg space-y-6 rounded-2xl border bg-card p-6 shadow-card">
             <div>
               <Step n={1} label="Arquivo PDF" />
@@ -209,9 +215,7 @@ export function LimpaPdfApp() {
               </button>
             )}
           </section>
-
-        </>
-      )}
+      </div>
     </div>
   );
 }
