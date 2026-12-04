@@ -72,7 +72,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, updateChecklist, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -777,11 +777,30 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                     <StatusSelect task={t} />
-                    <div className="flex items-center gap-1.5">
-                      <AssigneePicker task={t} />
-                      <PriorityBadge priority={t.priority} />
-                    </div>
+                    <PriorityBadge priority={t.priority} />
                   </div>
+                  {(t.checklist?.length ?? 0) > 0 && (
+                    <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[11px]" onClick={(e) => e.stopPropagation()}>
+                      {t.checklist!.slice(0, 3).map((item) => (
+                        <label key={item.id} className="flex cursor-pointer items-center gap-1.5 leading-tight">
+                          <input
+                            type="checkbox"
+                            checked={item.done}
+                            onChange={() =>
+                              updateChecklist(t.id, (cur) => ({
+                                checklist: (cur.checklist ?? []).map((c) => (c.id === item.id ? { ...c, done: !c.done } : c)),
+                              }))
+                            }
+                            className="h-3 w-3 shrink-0 accent-primary"
+                          />
+                          <span className={cn("truncate", item.done && "text-muted-foreground line-through")}>{item.text}</span>
+                        </label>
+                      ))}
+                      {t.checklist!.length > 3 && (
+                        <p className="text-[10px] font-medium text-muted-foreground">+{t.checklist!.length - 3} item(ns)...</p>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <DueDate task={t} />
@@ -828,6 +847,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       >
                         <Pencil className="h-3 w-3" />Editar
                       </Button>
+                      <AssigneePicker task={t} />
                     </div>
                   </div>
                 </article>
