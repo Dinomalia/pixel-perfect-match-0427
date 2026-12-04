@@ -780,8 +780,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     <PriorityBadge priority={t.priority} />
                   </div>
                   {(t.checklist?.length ?? 0) > 0 && (
-                    <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[11px]" onClick={(e) => e.stopPropagation()}>
-                      {t.checklist!.slice(0, 3).map((item) => (
+                    <div className="max-h-20 space-y-1 overflow-y-auto rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 pr-1.5 text-[11px]" onClick={(e) => e.stopPropagation()}>
+                      {t.checklist!.map((item) => (
                         <label key={item.id} className="flex cursor-pointer items-center gap-1.5 leading-tight">
                           <input
                             type="checkbox"
@@ -796,9 +796,6 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                           <span className={cn("truncate", item.done && "text-muted-foreground line-through")}>{item.text}</span>
                         </label>
                       ))}
-                      {t.checklist!.length > 3 && (
-                        <p className="text-[10px] font-medium text-muted-foreground">+{t.checklist!.length - 3} item(ns)...</p>
-                      )}
                     </div>
                   )}
                   <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
