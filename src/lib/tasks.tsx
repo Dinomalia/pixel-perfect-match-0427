@@ -198,6 +198,7 @@ export type Task = {
   stageHistory?: StageEvent[] | undefined;
   lastElaborators?: string[] | undefined;
   plannedDays?: string[] | undefined;
+  excludedDays?: string[] | undefined;
   isLatestCompleted?: boolean | undefined;
 };
 
@@ -468,7 +469,8 @@ type Ctx = {
   restore: (item: TrashItem) => void;
   purge: (item: TrashItem) => void;
   purgeAll: () => void;
-  undo: () => void;
+  undo: () => string | null;
+  canUndo: boolean;
   moveTask: (id: string, status: Status) => void;
   toggleCompleteTask: (id: string) => void;
   reorderPersonalTasks: (orderedIds: string[]) => void;
@@ -529,6 +531,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [activeRevisions, setActiveRevisions] = useState<Record<string, string>>({});
   const [revTrash, setRevTrash] = useState<TrashRevision[]>([]);
   const [undoStack, setUndoStack] = useState<TrashItem[]>([]);
+  const [actionHistory, setActionHistory] = useState<{ label: string; prevTasks: Task[] }[]>([]);
+  const pushActionUndo = (label: string, snapshot: Task[]) => {
+    setActionHistory((prev) => [...prev.slice(-39), { label, prevTasks: snapshot }]);
+  };
   const tasks = useMemo(() => allTasks.filter((t) => !t.deletedAt).map((t) => selectRevision(t, activeRevisions[t.id])), [allTasks, activeRevisions]);
   const [projects, setProjects] = useState<Project[]>(SEED_PROJECTS);
   const [parentProjects, setParentProjects] = useState<ParentProject[]>(SEED_PARENT_PROJECTS);
@@ -775,8 +781,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  const undoRef = useRef<() => void>(() => { });
-  const value: Ctx & { _undoImpl: () => void } = {
+  const undoRef = useRef<() => string | null>(() => null);
+  const value: Ctx & { _undoImpl: () => string | null } = {
     allTasks,
     trash, restore,
     purge: (item) => item.kind === "card" ? setTasks((ts) => ts.filter((x) => x.id !== item.id)) : setRevTrash((r) => r.filter((x) => x.id !== item.id)),
@@ -784,12 +790,24 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks((ts) => ts.filter((x) => !x.deletedAt));
       setRevTrash([]);
       setUndoStack([]);
+      setActionHistory([]);
     },
+    canUndo: actionHistory.length > 0 || undoStack.length > 0,
     undo: () => undoRef.current(),
     _undoImpl: () => {
+      if (actionHistory.length > 0) {
+        const lastAction = actionHistory[actionHistory.length - 1]!;
+        setActionHistory((h) => h.slice(0, -1));
+        setTasks(lastAction.prevTasks);
+        return lastAction.label;
+      }
       const last = undoStack[undoStack.length - 1];
-      if (last && trash.some((x) => x.id === last.id)) restore(last);
-      else setUndoStack((u) => u.slice(0, -1));
+      if (last && trash.some((x) => x.id === last.id)) {
+        restore(last);
+        return "Exclusão";
+      }
+      setUndoStack((u) => u.slice(0, -1));
+      return null;
     },
     deleteRevision: (taskId, rev) => {
       const x = allTasks.find((t) => t.id === taskId);
@@ -891,6 +909,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
       const actorName = people.find((p) => p.id === actorId)?.name;
       const withHistory = applyStageTransition(prev, normalizedTask, actorName);
+      pushActionUndo(prev ? `Edição de "${withHistory.title}"` : `Criação de "${withHistory.title}"`, allTasks);
       setTasks((ts) => (ts.some((x) => x.id === withHistory.id) ? ts.map((x) => (x.id === withHistory.id ? updateRevision(x, withHistory) : x)) : [...ts, withHistory]));
     },
     upsertManyTasks: (incoming) => setTasks((ts) => {
@@ -935,42 +954,52 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const x = allTasks.find((t) => t.id === id);
       if (!x) return;
       const d = now();
+      pushActionUndo(`Exclusão de "${x.title}"`, allTasks);
       setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, deletedAt: d } : t)));
       setUndoStack((u) => [...u, { kind: "card", id, title: x.title, rev: revOf(x), status: x.status, deletedAt: d }]);
     },
-    moveTask: (id, status) => setTasks((ts) => ts.map((x) => {
-      if (x.id !== id) return x;
-      const selected = selectRevision(x, activeRevisions[id]);
-      const isAprovado = status.trim().toLowerCase() === "aprovado";
-      let actorId = "";
-      try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
-      const actorName = people.find((p) => p.id === actorId)?.name;
-      const updated = applyStageTransition(
-        selected,
-        {
-          ...selected,
-          status,
-          completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
-        },
-        actorName,
-      );
-      return updateRevision(x, updated);
-    })),
+    moveTask: (id, status) => {
+      const target = allTasks.find((t) => t.id === id);
+      if (target) pushActionUndo(`Mover "${target.title}" para ${status}`, allTasks);
+      setTasks((ts) => ts.map((x) => {
+        if (x.id !== id) return x;
+        const selected = selectRevision(x, activeRevisions[id]);
+        const isAprovado = status.trim().toLowerCase() === "aprovado";
+        let actorId = "";
+        try { actorId = sessionStorage.getItem("projecthub-me-v1") ?? ""; } catch {}
+        const actorName = people.find((p) => p.id === actorId)?.name;
+        const updated = applyStageTransition(
+          selected,
+          {
+            ...selected,
+            status,
+            completedAt: isAprovado ? (selected.completedAt ?? new Date().toISOString()) : selected.completedAt,
+          },
+          actorName,
+        );
+        return updateRevision(x, updated);
+      }));
+    },
     reorderPersonalTasks: (orderedIds) => {
+      pushActionUndo("Reordenar cards", allTasks);
       const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
       setTasks((ts) => ts.map((t) => (orderMap.has(t.id) ? { ...t, personalOrder: orderMap.get(t.id) } : t)));
     },
-    toggleCompleteTask: (id) => setTasks((ts) => ts.map((x) => {
-      if (x.id !== id) return x;
-      const selected = selectRevision(x, activeRevisions[id]);
-      const nextCompletedAt = selected.completedAt ? undefined : new Date().toISOString();
-      return updateRevision(x, {
-        ...selected,
-        completedAt: nextCompletedAt,
-        reopened: nextCompletedAt ? undefined : true,
-        status: nextCompletedAt ? "Aprovado" : selected.status,
-      });
-    })),
+    toggleCompleteTask: (id) => {
+      const target = allTasks.find((t) => t.id === id);
+      if (target) pushActionUndo(`Conclusão de "${target.title}"`, allTasks);
+      setTasks((ts) => ts.map((x) => {
+        if (x.id !== id) return x;
+        const selected = selectRevision(x, activeRevisions[id]);
+        const nextCompletedAt = selected.completedAt ? undefined : new Date().toISOString();
+        return updateRevision(x, {
+          ...selected,
+          completedAt: nextCompletedAt,
+          reopened: nextCompletedAt ? undefined : true,
+          status: nextCompletedAt ? "Aprovado" : selected.status,
+        });
+      }));
+    },
     newRevision: (id, i) => {
       const existing = allTasks.find((x) => x.id === id);
       if (!existing || i.rev === revOf(existing) || existing.history?.some((h) => h.rev === i.rev)) return;
@@ -1013,11 +1042,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         qualityReworkAt: nextRework > 0 ? (selected.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined,
       });
     })),
-    updateChecklist: (id, fn) => setTasks((ts) => ts.map((x) => {
-      if (x.id !== id) return x;
-      const selected = selectRevision(x, activeRevisions[id]);
-      return updateRevision(x, { ...selected, ...fn(selected) });
-    })),
+    updateChecklist: (id, fn) => {
+      const target = allTasks.find((t) => t.id === id);
+      if (target) pushActionUndo(`Checklist de "${target.title}"`, allTasks);
+      setTasks((ts) => ts.map((x) => {
+        if (x.id !== id) return x;
+        const selected = selectRevision(x, activeRevisions[id]);
+        return updateRevision(x, { ...selected, ...fn(selected) });
+      }));
+    },
     addProject: (p) => {
       const cleanCode = p.code.trim().toUpperCase();
       const cleanName = p.name.trim().replace(new RegExp(`^${cleanCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[·—-]\\s*`, "i"), "").trim() || cleanCode;

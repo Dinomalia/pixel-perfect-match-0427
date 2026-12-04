@@ -9,20 +9,20 @@ export function toastDeleted(label: string, undo: () => void) {
 }
 
 export function useUndoShortcut() {
-  const { undo, trash } = useTasks();
+  const { undo, canUndo, trash } = useTasks();
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
-      if (!trash.length) return;
+      if (!canUndo && !trash.length) return;
       e.preventDefault();
-      undo();
-      toast.success("Exclusão desfeita");
+      const label = undo();
+      if (label) toast.success(`Desfeito: ${label}`);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [undo, trash.length]);
+  }, [undo, canUndo, trash.length]);
 }
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });

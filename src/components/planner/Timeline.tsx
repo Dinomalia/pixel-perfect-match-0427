@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Search, Send, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Scissors, Search, Send, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { fmtDate, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTask
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
+import { ChecklistEditor } from "./Checklist";
 import { EmissionsView } from "./EmissionsView";
 import { ImportEmissionsDialog } from "./ImportEmissionsDialog";
 import { StatusBadge } from "./Shared";
@@ -95,12 +96,7 @@ type BarDrag = {
   origStart: string;
   origDue: string;
   deltaDays: number;
-};
-
-type CellPaint = {
-  taskId: string;
-  adding: boolean;
-  visited: Set<string>;
+  moved: boolean;
 };
 
 export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
@@ -135,10 +131,10 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkStatus, setBulkStatus] = useState("Elaboração");
 
-  // Interactive bar drag & day-cell paint
+  // Interactive bar drag, cut-day mode & inline checklist expansion
   const [barDrag, setBarDrag] = useState<BarDrag | null>(null);
-  const [cellPaint, setCellPaint] = useState<CellPaint | null>(null);
-  const lastDayClickRef = useRef<{ taskId: string; day: string } | null>(null);
+  const [cutMode, setCutMode] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
@@ -191,7 +187,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     return map;
   }, [filtered, emissions]);
 
-  // Global pointer handlers for resizing sidebar, dragging bars, and painting day cells
+  // Global pointer handlers for resizing sidebar and dragging/resizing Gantt bars
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       if (resizingRef.current) {
@@ -200,9 +196,11 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
         return;
       }
       if (barDrag) {
-        const deltaDays = Math.round((e.clientX - barDrag.originX) / dayWidth);
-        if (deltaDays !== barDrag.deltaDays) {
-          setBarDrag((prev) => (prev ? { ...prev, deltaDays } : null));
+        const pxDelta = e.clientX - barDrag.originX;
+        const moved = barDrag.moved || Math.abs(pxDelta) > 4;
+        const deltaDays = Math.round(pxDelta / dayWidth);
+        if (deltaDays !== barDrag.deltaDays || moved !== barDrag.moved) {
+          setBarDrag((prev) => (prev ? { ...prev, deltaDays, moved } : null));
         }
       }
     };
@@ -213,26 +211,27 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       }
       if (barDrag) {
         const task = filtered.find((t) => t.id === barDrag.taskId);
-        if (task && barDrag.deltaDays !== 0) {
-          let nextStart = barDrag.origStart;
-          let nextDue = barDrag.origDue;
-          if (barDrag.mode === "move") {
-            nextStart = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
-            nextDue = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
-          } else if (barDrag.mode === "start") {
-            const candidate = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
-            nextStart = candidate <= barDrag.origDue ? candidate : barDrag.origDue;
-          } else if (barDrag.mode === "end") {
-            const candidate = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
-            nextDue = candidate >= barDrag.origStart ? candidate : barDrag.origStart;
+        if (task) {
+          if (!barDrag.moved && barDrag.mode === "move") {
+            setDetail(task);
+          } else if (barDrag.deltaDays !== 0) {
+            let nextStart = barDrag.origStart;
+            let nextDue = barDrag.origDue;
+            if (barDrag.mode === "move") {
+              nextStart = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
+              nextDue = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
+            } else if (barDrag.mode === "start") {
+              const candidate = dateKey(addDays(parseISO(barDrag.origStart), barDrag.deltaDays));
+              nextStart = candidate <= barDrag.origDue ? candidate : barDrag.origDue;
+            } else if (barDrag.mode === "end") {
+              const candidate = dateKey(addDays(parseISO(barDrag.origDue), barDrag.deltaDays));
+              nextDue = candidate >= barDrag.origStart ? candidate : barDrag.origStart;
+            }
+            upsertTask({ ...task, startDate: nextStart, dueDate: nextDue });
+            toast.success(`Prazo atualizado: ${fmtDate(nextStart)} → ${fmtDate(nextDue)}`);
           }
-          upsertTask({ ...task, startDate: nextStart, dueDate: nextDue });
-          toast.success(`Prazo atualizado: ${fmtDate(nextStart)} → ${fmtDate(nextDue)}`);
         }
         setBarDrag(null);
-      }
-      if (cellPaint) {
-        setCellPaint(null);
       }
     };
 
@@ -242,7 +241,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [barDrag, cellPaint, dayWidth, filtered, upsertTask]);
+  }, [barDrag, dayWidth, filtered, upsertTask]);
 
   if (!today) return <p className="py-8 text-sm text-muted-foreground">Carregando cronograma…</p>;
 
@@ -302,43 +301,13 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
 
   const todayIdx = differenceInCalendarDays(today, start);
 
-  const applyDayToggle = (task: Task, dayStr: string, forceAdd?: boolean) => {
-    const current = new Set(task.plannedDays ?? []);
-    const shouldAdd = forceAdd !== undefined ? forceAdd : !current.has(dayStr);
-    if (shouldAdd) current.add(dayStr);
+  const toggleExcludedDay = (task: Task, dayStr: string) => {
+    const current = new Set(task.excludedDays ?? []);
+    const cutting = !current.has(dayStr);
+    if (cutting) current.add(dayStr);
     else current.delete(dayStr);
-    upsertTask({ ...task, plannedDays: [...current].sort() });
-  };
-
-  const handleDayPointerDown = (e: React.PointerEvent, task: Task, dayStr: string) => {
-    e.stopPropagation();
-    if (e.shiftKey && lastDayClickRef.current?.taskId === task.id) {
-      const from = parseISO(lastDayClickRef.current.day);
-      const to = parseISO(dayStr);
-      if (isValid(from) && isValid(to)) {
-        const min = from <= to ? from : to;
-        const max = from <= to ? to : from;
-        const span = differenceInCalendarDays(max, min);
-        const next = new Set(task.plannedDays ?? []);
-        for (let i = 0; i <= Math.min(90, span); i++) {
-          next.add(dateKey(addDays(min, i)));
-        }
-        upsertTask({ ...task, plannedDays: [...next].sort() });
-        lastDayClickRef.current = { taskId: task.id, day: dayStr };
-        return;
-      }
-    }
-    const currentlyMarked = (task.plannedDays ?? []).includes(dayStr);
-    const adding = !currentlyMarked;
-    applyDayToggle(task, dayStr, adding);
-    lastDayClickRef.current = { taskId: task.id, day: dayStr };
-    setCellPaint({ taskId: task.id, adding, visited: new Set([dayStr]) });
-  };
-
-  const handleDayPointerEnter = (task: Task, dayStr: string) => {
-    if (!cellPaint || cellPaint.taskId !== task.id || cellPaint.visited.has(dayStr)) return;
-    cellPaint.visited.add(dayStr);
-    applyDayToggle(task, dayStr, cellPaint.adding);
+    upsertTask({ ...task, excludedDays: [...current].sort() });
+    toast.info(cutting ? `Dia ${fmtDate(dayStr)} cortado da barra` : `Dia ${fmtDate(dayStr)} restaurado na barra`);
   };
 
   const allVisibleSelected = live.length > 0 && live.every((t) => selectedIds.includes(t.id));
@@ -549,17 +518,29 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                   </Button>
                 </div>
               ) : (
-                <span className="text-[11px]">
-                  Clique ou arraste nos dias para marcar/desmarcar · <b>Shift+clique</b> preenche intervalo · Arraste a barra ou bordas para ajustar datas · Clique na tarefa para abrir checks
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={cutMode ? "destructive" : "outline"}
+                    className="h-7 gap-1.5 text-xs"
+                    onClick={() => setCutMode((v) => !v)}
+                    title="Ativar tesoura para cortar um dia específico da barra (ou clique com botão direito na barra)"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                    {cutMode ? "Modo Tesoura ativo (clique na barra para cortar)" : "Cortar dia na barra"}
+                  </Button>
+                  <span className="text-[11px]">
+                    Clique na barra para abrir o card · Arraste a barra para mover datas · Clique no documento à esquerda para abrir checks · <b>Ctrl+Z</b> desfaz
+                  </span>
+                </div>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300"><span className="size-2.5 rounded-sm bg-amber-500" />Plano de Emissão (linkado)</span>
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-muted-foreground/30" />Fim de semana</span>
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-amber-400/50" />Feriado SP/RJ</span>
-              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary" />Dia marcado</span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-4 rounded-sm bg-primary/25" />Intervalo</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-4 rounded-sm border border-dashed border-muted-foreground/60" />Dia cortado</span>
             </div>
           </div>
 
@@ -742,215 +723,300 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                       const owner = t.assignees[0] ? nameOf(t.assignees[0]) : undefined;
                       const dayColor = personColor(t.assignees[0], personIds);
                       const barHex = getStageColor(t.status, stages);
-                      const plannedSet = new Set(t.plannedDays ?? []);
+                      const excludedSet = new Set(t.excludedDays ?? []);
                       const doneChecks = (t.checklist ?? []).filter((c) => c.done).length;
                       const totalChecks = (t.checklist ?? []).length;
                       const linkedEm = linkedEmissionByTaskId.get(t.id);
+                      const isExpanded = Boolean(expandedIds[t.id]);
+
+                      // Divide o intervalo visível da barra em segmentos contínuos (cortando os dias em excludedDays)
+                      const barSegments: { fromIdx: number; toIdx: number }[] = [];
+                      const cutIndices: number[] = [];
+                      if (right > left) {
+                        let segStart: number | null = null;
+                        for (let i = left; i < right; i++) {
+                          const dStr = dateKey(dates[i]!);
+                          if (excludedSet.has(dStr)) {
+                            cutIndices.push(i);
+                            if (segStart !== null) {
+                              barSegments.push({ fromIdx: segStart, toIdx: i });
+                              segStart = null;
+                            }
+                          } else if (segStart === null) {
+                            segStart = i;
+                          }
+                        }
+                        if (segStart !== null) {
+                          barSegments.push({ fromIdx: segStart, toIdx: right });
+                        }
+                      }
 
                       return (
-                        <div
-                          key={t.id}
-                          className={cn(
-                            "flex border-b border-border/80 hover:bg-muted/20",
-                            linkedEm && "bg-amber-500/10 hover:bg-amber-500/15",
-                          )}
-                          style={{ height: rowH }}
-                        >
-                          {!sidebarHidden && (
-                            <div
-                              style={{ width: sideW }}
-                              className={cn(
-                                "sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-card px-2 py-1",
-                                linkedEm && "border-l-4 border-l-amber-500 bg-amber-500/10",
-                              )}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={selectedIds.includes(t.id)}
-                                onChange={(ev) =>
-                                  setSelectedIds((prev) =>
-                                    ev.target.checked ? [...prev, t.id] : prev.filter((id) => id !== t.id),
-                                  )
-                                }
-                                className="shrink-0 accent-primary"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setDetail(t)}
-                                className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-accent"
-                                title="Abrir detalhes e checklist"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="flex items-center gap-1 truncate font-mono text-[10px] font-semibold text-muted-foreground">
-                                    <span className="truncate">[{t.docType}] {t.sandechCode || t.projectCode}</span>
-                                    {linkedEm && (
-                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.2 font-sans text-[9px] font-bold text-amber-800 dark:text-amber-300" title={`Plano de Emissão: Semana ${linkedEm.week_number} (${fmtDate(linkedEm.forecast_date)})`}>
-                                        <Send className="h-2.5 w-2.5" />S{linkedEm.week_number}
-                                      </span>
-                                    )}
-                                    {totalChecks > 0 && (
-                                      <span className="inline-flex shrink-0 items-center gap-0.5 text-primary">
-                                        <CheckSquare className="inline h-2.5 w-2.5" />{doneChecks}/{totalChecks}
-                                      </span>
-                                    )}
-                                  </p>
-                                  <p className="truncate text-xs font-medium">{t.title}</p>
-                                </div>
-                                {owner && (
-                                  <span
-                                    title={ownerNames}
-                                    style={{ backgroundColor: dayColor }}
-                                    className="grid size-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
-                                  >
-                                    {initials(owner)}
-                                  </span>
+                        <div key={t.id} className="border-b border-border/80">
+                          <div
+                            className={cn(
+                              "flex hover:bg-muted/20",
+                              linkedEm && "bg-amber-500/10 hover:bg-amber-500/15",
+                            )}
+                            style={{ height: rowH }}
+                          >
+                            {!sidebarHidden && (
+                              <div
+                                style={{ width: sideW }}
+                                className={cn(
+                                  "sticky left-0 z-20 flex shrink-0 items-center gap-1.5 border-r border-border bg-card px-2 py-1",
+                                  linkedEm && "border-l-4 border-l-amber-500 bg-amber-500/10",
                                 )}
-                              </button>
-                              <div className="w-[104px] shrink-0">
-                                <Select value={t.status} onValueChange={(v) => moveTask(t.id, v)}>
-                                  <SelectTrigger className="h-7 px-1.5 text-[11px]"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    {stages.map((st) => <SelectItem key={st.id} value={st.name} className="text-xs">{st.name}</SelectItem>)}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <input
-                                type="date"
-                                value={baseStartStr}
-                                onChange={(ev) => {
-                                  if (ev.target.value) upsertTask({ ...t, startDate: ev.target.value });
-                                }}
-                                aria-label="Data de início"
-                                className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
-                              />
-                              <input
-                                type="date"
-                                value={t.dueDate}
-                                onChange={(ev) => {
-                                  if (ev.target.value) upsertTask({ ...t, dueDate: ev.target.value });
-                                }}
-                                aria-label="Data final"
-                                className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
-                              />
-                            </div>
-                          )}
-
-                          <div className="relative flex-1">
-                            {/* Células clicáveis / arrastáveis por dia */}
-                            <div className="absolute inset-0 flex">
-                              {dates.map((d) => {
-                                const dKey = dateKey(d);
-                                const marked = plannedSet.has(dKey);
-                                const weekend = isWeekend(d);
-                                const holiday = getHolidayName(d);
-                                return (
-                                  <div
-                                    key={dKey}
-                                    style={{ width: dayWidth }}
-                                    onPointerDown={(ev) => handleDayPointerDown(ev, t, dKey)}
-                                    onPointerEnter={() => handleDayPointerEnter(t, dKey)}
-                                    title={`${fmtDate(dKey)}${holiday ? ` (${holiday})` : ""} — ${marked ? "Clique para remover dia" : "Clique para marcar dia"}`}
-                                    className={cn(
-                                      "relative h-full shrink-0 cursor-pointer border-r border-border/40 transition-colors hover:bg-primary/10",
-                                      weekend && "bg-muted/50",
-                                      holiday && "bg-amber-400/15",
-                                    )}
-                                  >
-                                    {marked && (
-                                      <span
-                                        style={{ backgroundColor: dayColor }}
-                                        className="absolute inset-x-1 top-1.5 bottom-1.5 rounded-sm shadow-xs ring-1 ring-black/10"
-                                      />
-                                    )}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selectedIds.includes(t.id)}
+                                  onChange={(ev) =>
+                                    setSelectedIds((prev) =>
+                                      ev.target.checked ? [...prev, t.id] : prev.filter((id) => id !== t.id),
+                                    )
+                                  }
+                                  className="shrink-0 accent-primary"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedIds((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
+                                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-accent"
+                                  title="Clique para abrir/fechar checklist inline"
+                                >
+                                  {isExpanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-primary" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="flex items-center gap-1 truncate font-mono text-[10px] font-semibold text-muted-foreground">
+                                      <span className="truncate">[{t.docType}] {t.sandechCode || t.projectCode}</span>
+                                      {linkedEm && (
+                                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.2 font-sans text-[9px] font-bold text-amber-800 dark:text-amber-300" title={`Plano de Emissão: Semana ${linkedEm.week_number} (${fmtDate(linkedEm.forecast_date)})`}>
+                                          <Send className="h-2.5 w-2.5" />S{linkedEm.week_number}
+                                        </span>
+                                      )}
+                                      {totalChecks > 0 && (
+                                        <span className="inline-flex shrink-0 items-center gap-0.5 text-primary">
+                                          <CheckSquare className="inline h-2.5 w-2.5" />{doneChecks}/{totalChecks}
+                                        </span>
+                                      )}
+                                    </p>
+                                    <p className="truncate text-xs font-medium">{t.title}</p>
                                   </div>
+                                  {owner && (
+                                    <span
+                                      title={ownerNames}
+                                      style={{ backgroundColor: dayColor }}
+                                      className="grid size-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
+                                    >
+                                      {initials(owner)}
+                                    </span>
+                                  )}
+                                </button>
+                                <div className="w-[104px] shrink-0">
+                                  <Select value={t.status} onValueChange={(v) => moveTask(t.id, v)}>
+                                    <SelectTrigger className="h-7 px-1.5 text-[11px]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                      {stages.map((st) => <SelectItem key={st.id} value={st.name} className="text-xs">{st.name}</SelectItem>)}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <input
+                                  type="date"
+                                  value={baseStartStr}
+                                  onChange={(ev) => {
+                                    if (ev.target.value) upsertTask({ ...t, startDate: ev.target.value });
+                                  }}
+                                  aria-label="Data de início"
+                                  className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
+                                />
+                                <input
+                                  type="date"
+                                  value={t.dueDate}
+                                  onChange={(ev) => {
+                                    if (ev.target.value) upsertTask({ ...t, dueDate: ev.target.value });
+                                  }}
+                                  aria-label="Data final"
+                                  className="h-7 w-[86px] shrink-0 rounded border border-input bg-background px-1 text-[10px]"
+                                />
+                              </div>
+                            )}
+
+                            <div className="relative flex-1">
+                              {/* Grade de fundo (fins de semana e feriados SP/RJ) */}
+                              <div className="pointer-events-none absolute inset-0 flex">
+                                {dates.map((d) => {
+                                  const dKey = dateKey(d);
+                                  const weekend = isWeekend(d);
+                                  const holiday = getHolidayName(d);
+                                  return (
+                                    <div
+                                      key={dKey}
+                                      style={{ width: dayWidth }}
+                                      className={cn(
+                                        "h-full shrink-0 border-r border-border/40",
+                                        weekend && "bg-muted/50",
+                                        holiday && "bg-amber-400/15",
+                                      )}
+                                    />
+                                  );
+                                })}
+                              </div>
+
+                              {todayIdx >= 0 && todayIdx < days && (
+                                <div
+                                  className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary/80"
+                                  style={{ left: todayIdx * dayWidth + dayWidth / 2 }}
+                                />
+                              )}
+
+                              {/* Dias cortados (gaps na barra indicando dias sem trabalho) */}
+                              {cutIndices.map((idx) => {
+                                const dStr = dateKey(dates[idx]!);
+                                return (
+                                  <button
+                                    key={`cut-${dStr}`}
+                                    type="button"
+                                    onClick={() => toggleExcludedDay(t, dStr)}
+                                    title={`Dia ${fmtDate(dStr)} cortado (não trabalhado) — clique para restaurar`}
+                                    style={{ left: idx * dayWidth + 2, width: Math.max(12, dayWidth - 4) }}
+                                    className="absolute bottom-2 top-2 z-10 flex items-center justify-center rounded border border-dashed border-muted-foreground/60 bg-background/70 text-[10px] text-muted-foreground hover:border-primary hover:text-primary"
+                                  >
+                                    ×
+                                  </button>
+                                );
+                              })}
+
+                              {/* Segmentos contínuos da barra do documento */}
+                              {barSegments.map((seg, segIdx) => {
+                                const segLeft = seg.fromIdx * dayWidth + 2;
+                                const segWidth = Math.max(20, (seg.toIdx - seg.fromIdx) * dayWidth - 4);
+                                const isFirst = segIdx === 0;
+                                const isLast = segIdx === barSegments.length - 1;
+                                const compactLabel = `${t.docType} · ${t.sandechCode || t.projectCode}`;
+
+                                return (
+                                  <Tooltip key={`seg-${seg.fromIdx}`}>
+                                    <TooltipTrigger asChild>
+                                      <div
+                                        onPointerDown={(ev) => {
+                                          if (ev.button === 2) return;
+                                          if (cutMode) {
+                                            ev.stopPropagation();
+                                            const rect = ev.currentTarget.parentElement?.getBoundingClientRect();
+                                            if (rect) {
+                                              const dayIdx = Math.min(days - 1, Math.max(0, Math.floor((ev.clientX - rect.left) / dayWidth)));
+                                              toggleExcludedDay(t, dateKey(dates[dayIdx]!));
+                                            }
+                                            return;
+                                          }
+                                          ev.stopPropagation();
+                                          setBarDrag({
+                                            taskId: t.id,
+                                            mode: "move",
+                                            originX: ev.clientX,
+                                            origStart: baseStartStr,
+                                            origDue: t.dueDate,
+                                            deltaDays: 0,
+                                            moved: false,
+                                          });
+                                        }}
+                                        onContextMenu={(ev) => {
+                                          ev.preventDefault();
+                                          const rect = ev.currentTarget.parentElement?.getBoundingClientRect();
+                                          if (rect) {
+                                            const dayIdx = Math.min(days - 1, Math.max(0, Math.floor((ev.clientX - rect.left) / dayWidth)));
+                                            toggleExcludedDay(t, dateKey(dates[dayIdx]!));
+                                          }
+                                        }}
+                                        style={{
+                                          left: segLeft,
+                                          width: segWidth,
+                                          backgroundColor: barHex,
+                                        }}
+                                        className={cn(
+                                          "absolute bottom-1.5 top-1.5 z-10 flex items-center rounded-md text-white shadow-sm transition hover:brightness-110",
+                                          cutMode ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
+                                        )}
+                                      >
+                                        {isFirst && !cutMode && (
+                                          <div
+                                            onPointerDown={(ev) => {
+                                              ev.stopPropagation();
+                                              setBarDrag({
+                                                taskId: t.id,
+                                                mode: "start",
+                                                originX: ev.clientX,
+                                                origStart: baseStartStr,
+                                                origDue: t.dueDate,
+                                                deltaDays: 0,
+                                                moved: true,
+                                              });
+                                            }}
+                                            title="Arraste para alterar Início"
+                                            className="h-full w-2 shrink-0 cursor-ew-resize rounded-l-md hover:bg-black/25"
+                                          />
+                                        )}
+                                        <span className="min-w-0 flex-1 truncate px-1.5 text-[11px] font-semibold">
+                                          {isFirst ? compactLabel : ""}
+                                        </span>
+                                        {isLast && !cutMode && (
+                                          <div
+                                            onPointerDown={(ev) => {
+                                              ev.stopPropagation();
+                                              setBarDrag({
+                                                taskId: t.id,
+                                                mode: "end",
+                                                originX: ev.clientX,
+                                                origStart: baseStartStr,
+                                                origDue: t.dueDate,
+                                                deltaDays: 0,
+                                                moved: true,
+                                              });
+                                            }}
+                                            title="Arraste para alterar Fim / Prazo"
+                                            className="h-full w-2 shrink-0 cursor-ew-resize rounded-r-md hover:bg-black/25"
+                                          />
+                                        )}
+                                      </div>
+                                    </TooltipTrigger>
+                                    <TooltipContent className="max-w-xs space-y-1 p-3 text-xs">
+                                      <p className="font-bold">{t.title}</p>
+                                      <p className="text-muted-foreground">
+                                        {companyOf(t.projectCode)?.name} · {proj?.code ?? t.projectCode}{phase ? ` (${phase.name})` : ""}
+                                      </p>
+                                      <p><b>Status:</b> {t.status}</p>
+                                      <p><b>Responsável:</b> {ownerNames}</p>
+                                      <p><b>Período:</b> {fmtDate(effStartStr)} até {fmtDate(effDueStr)}</p>
+                                      {(t.excludedDays?.length ?? 0) > 0 && (
+                                        <p><b>Dias cortados:</b> {t.excludedDays!.length}</p>
+                                      )}
+                                      <p className="text-[11px] text-muted-foreground">Clique para abrir · Arraste para mudar datas · Botão direito corta um dia</p>
+                                    </TooltipContent>
+                                  </Tooltip>
                                 );
                               })}
                             </div>
-
-                            {todayIdx >= 0 && todayIdx < days && (
-                              <div
-                                className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary/80"
-                                style={{ left: todayIdx * dayWidth + dayWidth / 2 }}
-                              />
-                            )}
-
-                            {/* Barra mais clara do intervalo planejado (alça superior para mover; bordas para ajustar início/fim) */}
-                            {right > left && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <div
-                                    style={{
-                                      left: left * dayWidth + 2,
-                                      width: Math.max(20, (right - left) * dayWidth - 4),
-                                      backgroundColor: `${barHex}26`,
-                                      borderColor: barHex,
-                                    }}
-                                    className="pointer-events-none absolute bottom-1 top-1 z-10 flex items-stretch rounded border"
-                                  >
-                                    {/* Alça esquerda (alterar início) */}
-                                    <div
-                                      onPointerDown={(ev) => {
-                                        ev.stopPropagation();
-                                        setBarDrag({
-                                          taskId: t.id,
-                                          mode: "start",
-                                          originX: ev.clientX,
-                                          origStart: baseStartStr,
-                                          origDue: t.dueDate,
-                                          deltaDays: 0,
-                                        });
-                                      }}
-                                      title="Arraste para alterar Início"
-                                      className="pointer-events-auto h-full w-2 shrink-0 cursor-ew-resize rounded-l hover:bg-primary/50"
-                                    />
-                                    {/* Faixa superior para arrastar a barra inteira sem bloquear o clique nos quadrados de dia */}
-                                    <div
-                                      onPointerDown={(ev) => {
-                                        ev.stopPropagation();
-                                        setBarDrag({
-                                          taskId: t.id,
-                                          mode: "move",
-                                          originX: ev.clientX,
-                                          origStart: baseStartStr,
-                                          origDue: t.dueDate,
-                                          deltaDays: 0,
-                                        });
-                                      }}
-                                      title="Arraste pela borda superior para mover o período"
-                                      style={{ backgroundColor: `${barHex}80` }}
-                                      className="pointer-events-auto h-1.5 flex-1 cursor-grab active:cursor-grabbing"
-                                    />
-                                    {/* Alça direita (alterar fim / prazo) */}
-                                    <div
-                                      onPointerDown={(ev) => {
-                                        ev.stopPropagation();
-                                        setBarDrag({
-                                          taskId: t.id,
-                                          mode: "end",
-                                          originX: ev.clientX,
-                                          origStart: baseStartStr,
-                                          origDue: t.dueDate,
-                                          deltaDays: 0,
-                                        });
-                                      }}
-                                      title="Arraste para alterar Fim / Prazo"
-                                      className="pointer-events-auto h-full w-2 shrink-0 cursor-ew-resize rounded-r hover:bg-primary/50"
-                                    />
-                                  </div>
-                                </TooltipTrigger>
-                                <TooltipContent className="max-w-xs space-y-1 p-3 text-xs">
-                                  <p className="font-bold">{t.title}</p>
-                                  <p className="text-muted-foreground">
-                                    {companyOf(t.projectCode)?.name} · {proj?.code ?? t.projectCode}{phase ? ` (${phase.name})` : ""}
-                                  </p>
-                                  <p><b>Status:</b> {t.status}</p>
-                                  <p><b>Responsável:</b> {ownerNames}</p>
-                                  <p><b>Período:</b> {fmtDate(effStartStr)} até {fmtDate(effDueStr)}</p>
-                                  <p><b>Dias marcados:</b> {(t.plannedDays ?? []).length}</p>
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
                           </div>
+
+                          {/* Checklist inline expandida ao clicar lateralmente no documento */}
+                          {isExpanded && !sidebarHidden && (
+                            <div className="flex bg-muted/25">
+                              <div
+                                style={{ width: sideW }}
+                                className="sticky left-0 z-20 shrink-0 border-r border-t border-border bg-card/95 p-3"
+                              >
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                    Checks do documento (sincronizado com o Kanban)
+                                  </span>
+                                  <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => setDetail(t)}>
+                                    Abrir card completo
+                                  </Button>
+                                </div>
+                                <ChecklistEditor task={t} />
+                              </div>
+                              <div className="flex-1 border-t border-border" />
+                            </div>
+                          )}
                         </div>
                       );
                     })}
