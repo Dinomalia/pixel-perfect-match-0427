@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { fmtDate, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
@@ -721,8 +721,8 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                       const right = Math.min(days, e);
                       const ownerNames = t.assignees.map((id) => nameOf(id)).filter(Boolean).join(", ") || "Sem responsável";
                       const owner = t.assignees[0] ? nameOf(t.assignees[0]) : undefined;
-                      const dayColor = personColor(t.assignees[0], personIds);
-                      const barHex = getStageColor(t.status, stages);
+                      const dayColor = getPersonColor(t.assignees[0], people);
+                      const barHex = dayColor;
                       const excludedSet = new Set(t.excludedDays ?? []);
                       const doneChecks = (t.checklist ?? []).filter((c) => c.done).length;
                       const totalChecks = (t.checklist ?? []).length;

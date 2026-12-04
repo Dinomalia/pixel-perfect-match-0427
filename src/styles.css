@@ -85,7 +85,7 @@
   --navy-foreground: oklch(0.96 0.004 250);
   --status-draft: oklch(0.82 0.16 85);
   --status-draft-foreground: oklch(0.5 0.11 70);
-  --status-verify: oklch(0.55 0.18 300);
+  --status-verify: oklch(0.68 0.19 42);
   --status-quality: oklch(0.56 0.17 252);
   --status-rework: oklch(0.63 0.2 38);
   --status-approved: oklch(0.6 0.15 152);

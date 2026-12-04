@@ -12,7 +12,7 @@ export type Priority = (typeof PRIORITIES)[number];
 export type Stage = { id: string; name: string; color: string; orderIndex: number };
 export const DEFAULT_STAGES: Stage[] = [
   { id: "st-elaboracao", name: "Elaboração", color: "#eab308", orderIndex: 0 },
-  { id: "st-verificacao", name: "Verificação", color: "#8b5cf6", orderIndex: 1 },
+  { id: "st-verificacao", name: "Verificação", color: "#f97316", orderIndex: 1 },
   { id: "st-aprovacao", name: "Em Aprovação", color: "#06b6d4", orderIndex: 2 },
   { id: "st-qualidade", name: "Qualidade", color: "#3b82f6", orderIndex: 3 },
   { id: "st-aprovado", name: "Aprovado", color: "#22c55e", orderIndex: 4 },
@@ -52,7 +52,11 @@ function normalizeStages(list: Stage[]): Stage[] {
       if (ob !== undefined) return 1;
       return a.orderIndex - b.orderIndex;
     })
-    .map((s, idx) => ({ ...s, orderIndex: idx }));
+    .map((s, idx) => ({
+      ...s,
+      color: s.name.trim().toLowerCase() === "verificação" && s.color.toLowerCase() === "#8b5cf6" ? "#f97316" : s.color,
+      orderIndex: idx,
+    }));
 }
 
 function migrateHoldTasks(list: Task[]): Task[] {
@@ -106,7 +110,43 @@ export type Company = { id: string; name: string };
 export type ParentProject = { id: string; code: string; name: string; companyId: string };
 export type ProjectPhase = { id: string; parentProjectId: string; name: string; orderIndex: number };
 export type Project = { code: string; name: string; companyId: string; parentProjectId?: string; phaseId?: string };
-export type Person = { id: string; name: string; email: string; role: string };
+export type Person = { id: string; name: string; email: string; role: string; color?: string | undefined };
+
+export const PERSON_COLOR_PALETTE = [
+  "#2563eb",
+  "#059669",
+  "#d97706",
+  "#7c3aed",
+  "#0891b2",
+  "#dc2626",
+  "#4f46e5",
+  "#0d9488",
+  "#6b1d2f",
+  "#ff1493",
+];
+
+export function defaultPersonColor(name: string, index = 0): string {
+  if (name.toLowerCase().includes("lucas")) return "#ff1493";
+  return PERSON_COLOR_PALETTE[index % (PERSON_COLOR_PALETTE.length - 1)]!;
+}
+
+export function normalizePeople(list: Person[]): Person[] {
+  return list.map((p, idx) => ({
+    ...p,
+    color: p.color || defaultPersonColor(p.name, idx),
+  }));
+}
+
+export function getPersonColor(personOrId: Person | string | undefined, allPeople?: Person[]): string {
+  if (!personOrId) return "#94a3b8";
+  const p = typeof personOrId === "string"
+    ? (allPeople ?? peopleState).find((x) => x.id === personOrId)
+    : personOrId;
+  if (!p) return "#94a3b8";
+  if (p.color) return p.color;
+  const idx = (allPeople ?? peopleState).findIndex((x) => x.id === p.id);
+  return defaultPersonColor(p.name, idx >= 0 ? idx : 0);
+}
 export type ChecklistItem = { id: string; text: string; done: boolean };
 export type TimeLog = {
   id: string;
@@ -516,7 +556,8 @@ type Ctx = {
   deleteCompany: (id: string) => void;
   companyOf: (projectCode: string) => Company | undefined;
   people: Person[];
-  addPerson: (name: string, role: string) => Person;
+  addPerson: (name: string, role: string, color?: string) => Person;
+  updatePerson: (id: string, patch: Partial<Omit<Person, "id">>) => void;
   deletePerson: (id: string) => void;
   cloudSyncing: boolean;
 };
@@ -615,7 +656,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.assignmentNotifications)) { setAssignmentNotifications(d.assignmentNotifications); initial.assignmentNotifications = d.assignmentNotifications; }
         if (Array.isArray(d.companies)) { setCompanies(d.companies); initial.companies = d.companies; }
         if (Array.isArray(d.revTrash)) { setRevTrash(d.revTrash); initial.revTrash = d.revTrash; }
-        if (Array.isArray(d.people)) { setPeople(d.people); initial.people = d.people; }
+        if (Array.isArray(d.people)) { const normP = normalizePeople(d.people); setPeople(normP); initial.people = normP; }
         if (Array.isArray(d.customDocTypes)) { setCustomDocTypes(d.customDocTypes); initial.customDocTypes = d.customDocTypes; }
         if (Array.isArray(d.hiddenDocTypes)) { setHiddenDocTypes(d.hiddenDocTypes); initial.hiddenDocTypes = d.hiddenDocTypes; }
       }
@@ -638,7 +679,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.assignmentNotifications)) setAssignmentNotifications(data.assignmentNotifications as AssignmentNotification[]);
       if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
       if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
-      if (Array.isArray(data.people)) setPeople(data.people as Person[]);
+      if (Array.isArray(data.people)) setPeople(normalizePeople(data.people as Person[]));
       if (Array.isArray(data.customDocTypes)) setCustomDocTypes(data.customDocTypes as DocType[]);
       if (Array.isArray(data.hiddenDocTypes)) setHiddenDocTypes(data.hiddenDocTypes as string[]);
     };
@@ -1270,10 +1311,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     people,
     cloudSyncing,
-    addPerson: (name, role) => {
-      const p: Person = { id: `p${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name.trim(), role: role.trim(), email: "" };
+    addPerson: (name, role, color) => {
+      const cleanName = name.trim();
+      const p: Person = {
+        id: `p${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        role: role.trim(),
+        email: "",
+        color: color || defaultPersonColor(cleanName, people.length),
+      };
       setPeople((ps) => (ps.some((x) => x.name.toLowerCase() === p.name.toLowerCase()) ? ps : [...ps, p]));
       return p;
+    },
+    updatePerson: (id, patch) => {
+      setPeople((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
     },
     deletePerson: (id) => {
       setPeople((ps) => ps.filter((p) => p.id !== id));

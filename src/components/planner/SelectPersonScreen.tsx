@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { initials, useTasks } from "@/lib/tasks";
+import { getPersonColor, initials, PERSON_COLOR_PALETTE, useTasks } from "@/lib/tasks";
 
 export function SelectPersonScreen({
   onSelect,
@@ -17,6 +17,7 @@ export function SelectPersonScreen({
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
+  const [color, setColor] = useState("#2563eb");
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
@@ -26,7 +27,7 @@ export function SelectPersonScreen({
       toast.error("Informe o nome do colaborador");
       return;
     }
-    const created = addPerson(n, r);
+    const created = addPerson(n, r, color);
     toast.success(`${created.name} adicionado!`);
     onSelect(created.id);
   };
@@ -98,7 +99,11 @@ export function SelectPersonScreen({
                   id="new-person-name"
                   placeholder="Ex.: João Silva"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setName(v);
+                    if (v.toLowerCase().includes("lucas")) setColor("#ff1493");
+                  }}
                   autoFocus
                   maxLength={80}
                 />
@@ -112,6 +117,27 @@ export function SelectPersonScreen({
                   onChange={(e) => setRole(e.target.value)}
                   maxLength={80}
                 />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-person-color">Cor no Cronograma</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="new-person-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    className="h-8 w-10 cursor-pointer rounded border border-input bg-background p-0.5"
+                  />
+                  {PERSON_COLOR_PALETTE.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      style={{ backgroundColor: c }}
+                      className={`h-5 w-5 rounded-full border-2 transition ${color.toLowerCase() === c.toLowerCase() ? "scale-110 border-foreground" : "border-transparent"}`}
+                    />
+                  ))}
+                </div>
               </div>
               <Button type="submit" className="w-full">
                 Adicionar e entrar
@@ -130,7 +156,10 @@ export function SelectPersonScreen({
                     className="flex min-w-0 flex-1 items-center justify-between gap-3 px-3.5 py-2.5 text-left"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                      <span
+                        style={{ backgroundColor: getPersonColor(p, people) }}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold text-white"
+                      >
                         {initials(p.name)}
                       </span>
                       <div className="min-w-0">
