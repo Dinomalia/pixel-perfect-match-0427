@@ -41,7 +41,7 @@ export function SelectPersonScreen({
               <KanbanSquare className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold leading-tight">ProjectHub</h1>
+              <h1 className="text-lg font-bold leading-tight">Mec Jr</h1>
               <p className="text-xs opacity-75">Selecione seu perfil para continuar</p>
             </div>
           </div>

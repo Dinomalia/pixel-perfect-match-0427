@@ -110,7 +110,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
               <KanbanSquare className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold leading-tight">ProjectHub</h1>
+              <h1 className="text-lg font-bold leading-tight">Mec Jr</h1>
               <p className="text-xs opacity-75">Gestão de tarefas e projetos</p>
             </div>
           </div>
