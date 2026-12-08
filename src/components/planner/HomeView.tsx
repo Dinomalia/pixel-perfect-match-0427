@@ -7,14 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task, type TimeLog } from "@/lib/tasks";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, copyPath } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
+import { WeekNavigator } from "./WeekNavigator";
 
 function Kpi({
   label,
@@ -103,6 +105,11 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [editDate, setEditDate] = useState("");
   const [editHours, setEditHours] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [cellPopoverKey, setCellPopoverKey] = useState<string | null>(null);
+  const [cellEditLogId, setCellEditLogId] = useState<string | null>(null);
+  const [cellHours, setCellHours] = useState("");
+  const [cellNotes, setCellNotes] = useState("");
+  const [cellDate, setCellDate] = useState("");
   const [nowTime, setNowTime] = useState(() => new Date());
   const carouselRef = useRef<HTMLDivElement>(null);
 
@@ -305,7 +312,17 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   }, [myTimeLogs, weekDays]);
 
   const weeklyByDoc = useMemo(() => {
-    const map = new Map<string, { taskId: string; corpLabel?: string | undefined; task: Task | undefined; fallbackTitle?: string | undefined; fallbackCode?: string | undefined; byDay: Record<string, number>; total: number }>();
+    const map = new Map<string, {
+      taskId: string;
+      corpLabel?: string | undefined;
+      task: Task | undefined;
+      fallbackTitle?: string | undefined;
+      fallbackCode?: string | undefined;
+      byDay: Record<string, number>;
+      logsByDay: Record<string, TimeLog[]>;
+      allLogs: TimeLog[];
+      total: number;
+    }>();
     for (const log of weekLogs) {
       const corp = isCorpId(log.taskId);
       const corpLabel = corp ? (log.notes?.trim() || "Atividade corporativa") : undefined;
@@ -318,9 +335,13 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         fallbackTitle: log.taskTitle,
         fallbackCode: log.sandechCode || log.projectCode,
         byDay: {} as Record<string, number>,
+        logsByDay: {} as Record<string, TimeLog[]>,
+        allLogs: [] as TimeLog[],
         total: 0,
       };
       entry.byDay[log.workDate] = fmtHours((entry.byDay[log.workDate] ?? 0) + log.hours);
+      entry.logsByDay[log.workDate] = [...(entry.logsByDay[log.workDate] ?? []), log];
+      entry.allLogs.push(log);
       entry.total = fmtHours(entry.total + log.hours);
       map.set(key, entry);
     }
@@ -970,11 +991,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
             <Button type="button" className="w-full" onClick={handleAddLog}><Plus className="mr-1.5 h-4 w-4" />Registrar horas</Button>
           </div>
 
-          {myTimeLogs.length > 0 && (
-            <div className="space-y-2 border-t border-border pt-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Últimos lançamentos</p>
-              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                {myTimeLogs.slice(0, 10).map((l) => {
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lançamentos da semana</p>
+              <span className="text-[11px] text-muted-foreground">{weekDays[0]!.dayNum} – {weekDays[6]!.dayNum}</span>
+            </div>
+            {weekLogs.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border py-4 text-center text-xs text-muted-foreground">
+                Nenhum lançamento nesta semana.
+              </p>
+            ) : (
+              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                {weekLogs.map((l) => {
                   const isCorp = isCorpId(l.taskId);
                   const t = isCorp ? null : allTasks.find((x) => x.id === l.taskId);
                   const isEditing = editingLogId === l.id;
@@ -1072,8 +1100,8 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
         <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card lg:col-span-3">
@@ -1084,10 +1112,13 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 {weekDays[0]!.dayNum} a {weekDays[6]!.dayNum} · Total: <b className="text-foreground">{weekTotalHours}h</b>
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button type="button" size="icon" variant="outline" className="h-8 w-8" onClick={() => setWeekOffset((w) => w - 1)} aria-label="Semana anterior"><ChevronLeft className="h-4 w-4" /></Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setWeekOffset(0)}>Semana atual</Button>
-              <Button type="button" size="icon" variant="outline" className="h-8 w-8" onClick={() => setWeekOffset((w) => w + 1)} aria-label="Próxima semana"><ChevronRight className="h-4 w-4" /></Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <WeekNavigator
+                weekOffset={weekOffset}
+                onChange={setWeekOffset}
+                weekStartDate={weekStartDate}
+                weekEndDate={addDays(weekStartDate, 6)}
+              />
               <Button type="button" size="sm" variant="secondary" onClick={copyWeeklySummary}><Copy className="mr-1.5 h-3.5 w-3.5" />Copiar resumo</Button>
             </div>
           </div>
@@ -1117,12 +1148,205 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       </p>
                       <p className="truncate font-mono text-[10px] text-muted-foreground">{isCorpId(row.taskId) ? "CORPORATIVO" : (row.task?.sandechCode || row.task?.projectCode || row.fallbackCode || "—")}</p>
                     </td>
-                    {weekDays.map((d) => (
-                      <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">
-                        {row.byDay[d.key] ? <span className="font-semibold text-primary">{fmtHours(row.byDay[d.key]!)}h</span> : <span className="text-muted-foreground/50">—</span>}
-                      </td>
-                    ))}
-                    <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-foreground">{fmtHours(row.total)}h</td>
+                    {weekDays.map((d) => {
+                      const val = row.byDay[d.key];
+                      const cellLogs = row.logsByDay[d.key] ?? [];
+                      const popKey = `${row.rowKey}::${d.key}`;
+                      const openCell = cellPopoverKey === popKey;
+                      return (
+                        <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">
+                          {val ? (
+                            <Popover
+                              open={openCell}
+                              onOpenChange={(o) => {
+                                if (o) {
+                                  setCellPopoverKey(popKey);
+                                  const first = cellLogs[0];
+                                  if (cellLogs.length === 1 && first) {
+                                    setCellEditLogId(first.id);
+                                    setCellHours(String(first.hours));
+                                    setCellNotes(first.notes ?? "");
+                                    setCellDate(first.workDate);
+                                  } else {
+                                    setCellEditLogId(null);
+                                  }
+                                } else {
+                                  setCellPopoverKey(null);
+                                  setCellEditLogId(null);
+                                }
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  title="Clique para editar ou gerenciar lançamentos deste dia"
+                                  className="rounded px-1.5 py-0.5 font-semibold text-primary transition hover:bg-primary/15 hover:underline"
+                                >
+                                  {fmtHours(val)}h
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent align="center" className="w-72 space-y-2.5 p-3 text-left text-xs">
+                                <div className="flex items-center justify-between border-b border-border pb-1.5">
+                                  <span className="font-semibold text-foreground">{d.label} ({d.dayNum})</span>
+                                  <span className="text-[11px] text-muted-foreground">{cellLogs.length} lançamento(s)</span>
+                                </div>
+                                <div className="max-h-52 space-y-2 overflow-y-auto">
+                                  {cellLogs.map((cl) => {
+                                    const editingThis = cellEditLogId === cl.id;
+                                    const saveCell = () => {
+                                      const h = Number(cellHours.replace(",", "."));
+                                      if (!Number.isFinite(h) || h <= 0 || h > 24) {
+                                        toast.error("Informe horas válidas (0.01 a 24)");
+                                        return;
+                                      }
+                                      if (!cellDate) {
+                                        toast.error("Informe a data");
+                                        return;
+                                      }
+                                      updateTimeLog(cl.id, {
+                                        workDate: cellDate,
+                                        hours: fmtHours(h),
+                                        notes: cellNotes.trim() || undefined,
+                                      });
+                                      toast.success("Horas atualizadas!");
+                                      setCellEditLogId(null);
+                                      if (cellLogs.length === 1) setCellPopoverKey(null);
+                                    };
+                                    return editingThis ? (
+                                      <div
+                                        key={cl.id}
+                                        className="space-y-1.5 rounded-md border border-primary/40 bg-muted/30 p-2"
+                                        onKeyDown={(ev) => {
+                                          if (ev.key === "Enter") { ev.preventDefault(); saveCell(); }
+                                          else if (ev.key === "Escape") { ev.preventDefault(); setCellEditLogId(null); if (cellLogs.length === 1) setCellPopoverKey(null); }
+                                        }}
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          <Input
+                                            type="number"
+                                            step="0.25"
+                                            min="0.01"
+                                            max="24"
+                                            autoFocus
+                                            value={cellHours}
+                                            onChange={(ev) => setCellHours(ev.target.value)}
+                                            className="h-7 w-20 text-xs"
+                                            aria-label="Horas"
+                                          />
+                                          <Input
+                                            type="date"
+                                            value={cellDate}
+                                            onChange={(ev) => setCellDate(ev.target.value)}
+                                            className="h-7 flex-1 text-xs"
+                                            aria-label="Data"
+                                          />
+                                        </div>
+                                        <Input
+                                          value={cellNotes}
+                                          onChange={(ev) => setCellNotes(ev.target.value)}
+                                          placeholder="Observação (opcional)"
+                                          className="h-7 text-xs"
+                                          maxLength={200}
+                                        />
+                                        <div className="flex justify-end gap-1">
+                                          <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => { setCellEditLogId(null); if (cellLogs.length === 1) setCellPopoverKey(null); }}>
+                                            Cancelar
+                                          </Button>
+                                          <Button type="button" size="sm" className="h-6 px-2 text-[11px]" onClick={saveCell}>
+                                            <Check className="mr-1 h-3 w-3" />Salvar
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div key={cl.id} className="flex items-center justify-between gap-2 rounded border border-border/70 bg-muted/20 px-2 py-1.5">
+                                        <div className="min-w-0 flex-1">
+                                          <p className="font-semibold text-foreground">{fmtHours(cl.hours)}h</p>
+                                          {cl.notes && <p className="truncate text-[10px] text-muted-foreground">{cl.notes}</p>}
+                                        </div>
+                                        <div className="flex shrink-0 items-center gap-0.5">
+                                          <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-6 w-6"
+                                            aria-label="Editar lançamento"
+                                            onClick={() => {
+                                              setCellEditLogId(cl.id);
+                                              setCellHours(String(cl.hours));
+                                              setCellNotes(cl.notes ?? "");
+                                              setCellDate(cl.workDate);
+                                            }}
+                                          >
+                                            <Pencil className="h-3 w-3" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-6 w-6 text-destructive"
+                                            aria-label="Excluir lançamento"
+                                            onClick={() => {
+                                              deleteTimeLog(cl.id);
+                                              toast.success("Lançamento excluído");
+                                            }}
+                                          >
+                                            <Trash2 className="h-3 w-3" />
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          ) : (
+                            <span className="text-muted-foreground/50">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-foreground">
+                      <Popover
+                        open={cellPopoverKey === `${row.rowKey}::TOTAL`}
+                        onOpenChange={(o) => {
+                          setCellPopoverKey(o ? `${row.rowKey}::TOTAL` : null);
+                          setCellEditLogId(null);
+                        }}
+                      >
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            title="Clique para ver/editar todos os lançamentos deste documento na semana"
+                            className="rounded px-1.5 py-0.5 font-bold hover:bg-muted hover:underline"
+                          >
+                            {fmtHours(row.total)}h
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" className="w-72 space-y-2 p-3 text-left text-xs">
+                          <p className="border-b border-border pb-1.5 font-semibold">Lançamentos na semana ({row.allLogs.length})</p>
+                          <div className="max-h-52 space-y-1.5 overflow-y-auto">
+                            {row.allLogs.map((cl) => (
+                              <div key={cl.id} className="flex items-center justify-between gap-2 rounded border border-border/70 bg-muted/20 px-2 py-1">
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-medium">{cl.workDate.split("-").reverse().join("/")} · <b>{fmtHours(cl.hours)}h</b></p>
+                                  {cl.notes && <p className="truncate text-[10px] text-muted-foreground">{cl.notes}</p>}
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-6 w-6 text-destructive"
+                                  onClick={() => { deleteTimeLog(cl.id); toast.success("Lançamento excluído"); }}
+                                  aria-label="Excluir lançamento"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </td>
                   </tr>
                 ))}
                 {weeklyByDoc.length === 0 && (

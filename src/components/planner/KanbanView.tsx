@@ -130,7 +130,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                   boxShadow: isHold ? `0 0 0 2px ${holdColor}40` : undefined,
                 }}
                 className={cn(
-                  "relative z-10 cursor-grab space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing",
+                  "relative z-10 cursor-pointer space-y-2 rounded-lg border border-l-[6px] bg-card p-3 shadow-card transition hover:shadow-card-hover active:cursor-grabbing",
                   cardStyle.border,
                   t.completedAt && "opacity-70",
                 )}

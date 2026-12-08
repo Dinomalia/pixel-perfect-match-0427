@@ -2,11 +2,16 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
+  PDFNumber,
   PDFRawStream,
   PDFRef,
   PDFStream,
+  PDFString,
+  StandardFonts,
   decodePDFRawStream,
+  rgb,
 } from "pdf-lib";
 
 export type CleanMode = "auto" | "last-layer";
@@ -282,6 +287,213 @@ export async function removeSelectedPdfObjects(data: ArrayBuffer, selectedIds: s
       node.set(PDFName.of("Contents"), ctx.obj(newRefs));
     }
   }
+
+  return doc.save();
+}
+
+export interface PdfCommentItem {
+  id: string;
+  page: number;
+  annotIndex: number;
+  subtype: string;
+  author: string;
+  preview: string;
+}
+
+const IGNORED_COMMENT_SUBTYPES = new Set(["/Link", "/Widget", "/Popup", "/PrinterMark", "/TrapNet"]);
+
+function readPdfText(val: unknown): string {
+  if (val instanceof PDFString || val instanceof PDFHexString) {
+    try { return val.decodeText().trim(); } catch { return ""; }
+  }
+  return "";
+}
+
+function readNumArray(arr: PDFArray | undefined): number[] {
+  if (!arr) return [];
+  const out: number[] = [];
+  for (let i = 0; i < arr.size(); i++) {
+    const item = arr.lookup(i);
+    if (item instanceof PDFNumber) out.push(item.asNumber());
+  }
+  return out;
+}
+
+export async function inspectPdfComments(data: ArrayBuffer): Promise<PdfCommentItem[]> {
+  const doc = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
+  const items: PdfCommentItem[] = [];
+  const pages = doc.getPages();
+
+  pages.forEach((page, pIdx) => {
+    const pageNum = pIdx + 1;
+    const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    if (!annots) return;
+    for (let i = 0; i < annots.size(); i++) {
+      const dict = annots.lookupMaybe(i, PDFDict);
+      if (!dict) continue;
+      const sub = dict.get(PDFName.of("Subtype"))?.toString() ?? "";
+      if (!sub || IGNORED_COMMENT_SUBTYPES.has(sub)) continue;
+      const author = readPdfText(dict.lookup(PDFName.of("T"))) || "Sem autor";
+      const contents = readPdfText(dict.lookup(PDFName.of("Contents")));
+      const subject = readPdfText(dict.lookup(PDFName.of("Subj")));
+      const preview = contents || subject || `(Sem texto — ${sub.replace("/", "")})`;
+      items.push({
+        id: `${pageNum}:${i}`,
+        page: pageNum,
+        annotIndex: i,
+        subtype: sub.replace("/", ""),
+        author,
+        preview,
+      });
+    }
+  });
+
+  return items;
+}
+
+function resolveNormalAppearance(dict: PDFDict, ctx: PDFDocument["context"]): PDFStream | null {
+  const ap = dict.lookupMaybe(PDFName.of("AP"), PDFDict);
+  if (!ap) return null;
+  const nRaw = ap.get(PDFName.of("N"));
+  const nResolved = nRaw instanceof PDFRef ? ctx.lookup(nRaw) : nRaw;
+  if (nResolved instanceof PDFStream) return nResolved;
+  if (nResolved instanceof PDFDict) {
+    const onState = dict.get(PDFName.of("AS"))?.toString();
+    if (onState) {
+      const candidate = nResolved.lookup(PDFName.of(onState.replace("/", "")));
+      if (candidate instanceof PDFStream) return candidate;
+    }
+    for (const [, v] of nResolved.entries()) {
+      const s = v instanceof PDFRef ? ctx.lookup(v) : v;
+      if (s instanceof PDFStream) return s;
+    }
+  }
+  return null;
+}
+
+export async function flattenSelectedPdfComments(data: ArrayBuffer, selectedIds: string[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
+  const ctx = doc.context;
+  const selSet = new Set(selectedIds);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+
+  const pages = doc.getPages();
+  pages.forEach((page, pIdx) => {
+    const pageNum = pIdx + 1;
+    const node = page.node;
+    const annots = node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    if (!annots) return;
+
+    const selectedRefs = new Set<unknown>();
+    for (let i = 0; i < annots.size(); i++) {
+      if (selSet.has(`${pageNum}:${i}`)) {
+        selectedRefs.add(annots.get(i));
+      }
+    }
+    if (selectedRefs.size === 0) return;
+
+    const keep = PDFArray.withContext(ctx);
+    const drawOps: string[] = [];
+
+    // Ensure Resources/XObject exists on page
+    let resources = node.Resources();
+    if (!resources) {
+      resources = ctx.obj({});
+      node.set(PDFName.of("Resources"), resources);
+    }
+    let xobj = resources.lookupMaybe(PDFName.of("XObject"), PDFDict);
+    if (!xobj) {
+      xobj = ctx.obj({});
+      resources.set(PDFName.of("XObject"), xobj);
+    }
+
+    for (let i = 0; i < annots.size(); i++) {
+      const rawRef = annots.get(i);
+      const dict = annots.lookupMaybe(i, PDFDict);
+      if (!dict) {
+        keep.push(rawRef);
+        continue;
+      }
+
+      const sub = dict.get(PDFName.of("Subtype"))?.toString() ?? "";
+      // Remove Popup se a anotação pai foi selecionada para fixação
+      if (sub === "/Popup") {
+        const parentRef = dict.get(PDFName.of("Parent"));
+        if (parentRef && selectedRefs.has(parentRef)) continue;
+        keep.push(rawRef);
+        continue;
+      }
+
+      if (!selSet.has(`${pageNum}:${i}`)) {
+        keep.push(rawRef);
+        continue;
+      }
+
+      const rect = readNumArray(dict.lookupMaybe(PDFName.of("Rect"), PDFArray));
+      const apStream = resolveNormalAppearance(dict, ctx);
+
+      if (apStream && rect.length === 4) {
+        const [rx1, ry1, rx2, ry2] = rect as [number, number, number, number];
+        const rw = Math.abs(rx2 - rx1);
+        const rh = Math.abs(ry2 - ry1);
+        const minX = Math.min(rx1, rx2);
+        const minY = Math.min(ry1, ry2);
+
+        const bbox = readNumArray(apStream.dict.lookupMaybe(PDFName.of("BBox"), PDFArray));
+        const bx1 = bbox[0] ?? 0;
+        const by1 = bbox[1] ?? 0;
+        const bx2 = bbox[2] ?? (rw || 1);
+        const by2 = bbox[3] ?? (rh || 1);
+        const bw = Math.abs(bx2 - bx1) || 1;
+        const bh = Math.abs(by2 - by1) || 1;
+
+        const sx = rw / bw;
+        const sy = rh / bh;
+        const tx = minX - Math.min(bx1, bx2) * sx;
+        const ty = minY - Math.min(by1, by2) * sy;
+
+        const formName = `FlatAnnot_${pageNum}_${i}_${Date.now().toString(36)}`;
+        // Garante /Subtype /Form no stream caso ausente
+        if (!apStream.dict.get(PDFName.of("Subtype"))) {
+          apStream.dict.set(PDFName.of("Subtype"), PDFName.of("Form"));
+        }
+        if (!apStream.dict.get(PDFName.of("Type"))) {
+          apStream.dict.set(PDFName.of("Type"), PDFName.of("XObject"));
+        }
+        const apRef = ctx.register(apStream);
+        xobj.set(PDFName.of(formName), apRef);
+        drawOps.push(`q\n${sx.toFixed(4)} 0 0 ${sy.toFixed(4)} ${tx.toFixed(4)} ${ty.toFixed(4)} cm\n/${formName} Do\nQ\n`);
+      } else if (rect.length === 4) {
+        // Fallback vetorial caso não exista /AP /N
+        const [rx1, ry1, rx2, ry2] = rect as [number, number, number, number];
+        const minX = Math.min(rx1, rx2);
+        const minY = Math.min(ry1, ry2);
+        const rw = Math.max(12, Math.abs(rx2 - rx1));
+        const rh = Math.max(12, Math.abs(ry2 - ry1));
+        const txt = readPdfText(dict.lookup(PDFName.of("Contents")));
+        if (sub === "/Highlight") {
+          page.drawRectangle({ x: minX, y: minY, width: rw, height: rh, color: rgb(1, 0.92, 0.23), opacity: 0.35 });
+        } else {
+          page.drawRectangle({ x: minX, y: minY, width: rw, height: rh, borderColor: rgb(0.85, 0.25, 0.2), borderWidth: 1, color: rgb(1, 0.98, 0.85), opacity: 0.85 });
+          if (txt) {
+            page.drawText(txt.slice(0, 120), { x: minX + 3, y: minY + Math.max(3, rh - 11), size: 8, font, color: rgb(0.1, 0.1, 0.1), maxWidth: Math.max(20, rw - 6) });
+          }
+        }
+      }
+    }
+
+    if (drawOps.length > 0) {
+      const opStream = ctx.flateStream(toBytes(drawOps.join("")));
+      const opRef = ctx.register(opStream);
+      const rawContents = node.get(PDFName.of("Contents"));
+      const resolved = rawContents instanceof PDFRef ? ctx.lookup(rawContents) : rawContents;
+      const existingRefs = resolved instanceof PDFArray ? resolved.asArray() : rawContents ? [rawContents] : [];
+      node.set(PDFName.of("Contents"), ctx.obj([...existingRefs, opRef]));
+    }
+
+    if (keep.size() > 0) node.set(PDFName.of("Annots"), keep);
+    else node.delete(PDFName.of("Annots"));
+  });
 
   return doc.save();
 }

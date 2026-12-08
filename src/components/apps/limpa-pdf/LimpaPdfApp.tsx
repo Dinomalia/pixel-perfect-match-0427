@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { CleanMode, CleanReport } from "@/lib/limpa-pdf/watermark";
+import { FlattenCommentsTab } from "./FlattenCommentsTab";
 import { InteractiveEditor } from "./InteractiveEditor";
 
 function formatSize(n: number) {
@@ -8,7 +9,7 @@ function formatSize(n: number) {
 }
 
 export function LimpaPdfApp() {
-  const [tab, setTab] = useState<"structural" | "interactive">("structural");
+  const [tab, setTab] = useState<"structural" | "interactive" | "flatten">("structural");
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<{ url: string; size: number; report: CleanReport } | null>(null);
   const [mode, setMode] = useState<CleanMode>("auto");
@@ -87,6 +88,7 @@ export function LimpaPdfApp() {
           [
             ["structural", "Limpeza Estrutural (1 clique)"],
             ["interactive", "Seleção Interativa"],
+            ["flatten", "Fixar Comentários"],
           ] as const
         ).map(([v, t]) => (
           <button
@@ -107,6 +109,14 @@ export function LimpaPdfApp() {
             if (f !== file) pick(f);
           }}
           onClearShared={reset}
+        />
+      </div>
+      <div className={tab === "flatten" ? "block" : "hidden"}>
+        <FlattenCommentsTab
+          sharedFile={file}
+          onSharedFileChange={(f) => {
+            if (f !== file) pick(f);
+          }}
         />
       </div>
       <div className={tab === "structural" ? "block" : "hidden"}>

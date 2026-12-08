@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
-import { loadCloudState, saveCloudState, type CloudPlannerPayload } from "./cloudStorage";
+import { loadCloudState, saveCloudState, saveCloudStateKeepalive, type ActiveTimerState, type CloudPlannerPayload } from "./cloudStorage";
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 import type { MentionNotification, TaskComment } from "./taskChat";
 import { isSameImportedDocument } from "./importRevisions";
@@ -562,6 +562,38 @@ type Ctx = {
   cloudSyncing: boolean;
 };
 
+const TIMER_STORAGE_KEY = "projecthub-timer-v1";
+const OPEN_TABS_KEY = "projecthub-open-tabs-v1";
+const ME_STORAGE_KEY = "projecthub-me-v1";
+
+function currentActorId(): string {
+  if (typeof window === "undefined") return "default";
+  try {
+    return sessionStorage.getItem(ME_STORAGE_KEY) || localStorage.getItem(ME_STORAGE_KEY) || "default";
+  } catch {
+    return "default";
+  }
+}
+
+function readLocalTimer(): ActiveTimerState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(TIMER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveTimerState;
+    return parsed?.taskId && typeof parsed.startedAt === "number" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalTimer(timer: ActiveTimerState | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (timer) localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(timer));
+    else localStorage.removeItem(TIMER_STORAGE_KEY);
+  } catch {}
+}
 const g = globalThis as unknown as { __tasksCtx?: Context<Ctx | null> };
 const TasksContext = g.__tasksCtx ?? (g.__tasksCtx = createContext<Ctx | null>(null));
 
@@ -586,7 +618,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [mentionNotifications, setMentionNotifications] = useState<MentionNotification[]>([]);
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
-  const [activeTimer, setActiveTimer] = useState<{ taskId: string; startedAt: number } | null>(null);
+  const [activeTimer, setActiveTimerState] = useState<ActiveTimerState | null>(() => readLocalTimer());
+  const [activeTimersMap, setActiveTimersMap] = useState<Record<string, ActiveTimerState>>({});
+  const setActiveTimer = (next: ActiveTimerState | null) => {
+    setActiveTimerState(next);
+    writeLocalTimer(next);
+    const actor = currentActorId();
+    setActiveTimersMap((prev) => {
+      const copy = { ...prev };
+      if (next) copy[actor] = next;
+      else delete copy[actor];
+      return copy;
+    });
+  };
   const [companies, setCompanies] = useState<Company[]>(SEED_COMPANIES);
   const [people, setPeople] = useState<Person[]>(PEOPLE);
   registerPeople(people);
@@ -638,6 +682,40 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.taskComments)) setTaskComments(data.taskComments as TaskComment[]);
       if (Array.isArray(data.mentionNotifications)) setMentionNotifications(data.mentionNotifications as MentionNotification[]);
       if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
+      if (data.activeTimers && typeof data.activeTimers === "object") {
+        const remoteMap = data.activeTimers;
+        setActiveTimersMap(remoteMap);
+        const actor = currentActorId();
+        const remoteTimer = remoteMap[actor] ?? null;
+        // Se o timer remoto ficou órfão (crash/fechamento abrupto > 45s sem heartbeat), recupera na carga
+        if (remoteTimer && remoteTimer.lastSeenAt && Date.now() - remoteTimer.lastSeenAt > 45_000) {
+          const endMs = remoteTimer.lastSeenAt;
+          const elapsedMs = Math.max(0, endMs - remoteTimer.startedAt) + (remoteTimer.accumulatedSeconds ?? 0) * 1000;
+          if (elapsedMs >= 1000) {
+            const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
+            const d = new Date(endMs);
+            const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+            const refTask = (data.tasks as Task[] | undefined)?.find((x) => x.id === remoteTimer.taskId);
+            const recovered: TimeLog = {
+              id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              taskId: remoteTimer.taskId,
+              personId: actor !== "default" ? actor : remoteTimer.personId,
+              workDate,
+              hours,
+              notes: "Cronômetro automático (recuperado ao reabrir)",
+              taskTitle: refTask?.title,
+              projectCode: refTask?.projectCode,
+              sandechCode: refTask?.sandechCode,
+            };
+            setTimeLogs((ls) => [recovered, ...ls]);
+          }
+          setActiveTimerState(null);
+          writeLocalTimer(null);
+        } else {
+          setActiveTimerState(remoteTimer);
+          writeLocalTimer(remoteTimer);
+        }
+      }
       if (Array.isArray(data.assignmentNotifications)) setAssignmentNotifications(data.assignmentNotifications as AssignmentNotification[]);
       if (Array.isArray(data.companies)) setCompanies(data.companies as Company[]);
       if (Array.isArray(data.revTrash)) setRevTrash(data.revTrash as TrashRevision[]);
@@ -686,7 +764,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       });
     };
 
-    const pollId = window.setInterval(syncFromCloud, 8000);
+    const pollId = window.setInterval(syncFromCloud, 5000);
     const onFocus = () => syncFromCloud();
     const onVisibility = () => {
       if (document.visibilityState === "visible") syncFromCloud();
@@ -700,21 +778,44 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         }
       };
     } catch {}
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === TIMER_STORAGE_KEY) {
+        setActiveTimerState(readLocalTimer());
+      }
+    };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", onVisibility);
+
+    // Supabase Realtime para atualizações instantâneas entre usuários e janelas
+    let rtUnsub: (() => void) | null = null;
+    void import("@/integrations/supabase/client").then(({ supabase }) => {
+      if (cancelled) return;
+      try {
+        const ch = supabase
+          .channel("projecthub-realtime")
+          .on("postgres_changes", { event: "*", schema: "public", table: "planner_state" }, () => syncFromCloud())
+          .on("postgres_changes", { event: "*", schema: "public", table: "task_comments" }, () => syncFromCloud())
+          .on("postgres_changes", { event: "*", schema: "public", table: "task_mention_notifications" }, () => syncFromCloud())
+          .subscribe();
+        rtUnsub = () => { void supabase.removeChannel(ch); };
+      } catch {}
+    }).catch(() => {});
 
     return () => {
       cancelled = true;
       window.clearInterval(pollId);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibility);
       try { bc?.close(); } catch {}
+      try { rtUnsub?.(); } catch {}
     };
   }, []);
 
   useEffect(() => {
     if (!loaded) return;
-    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
+    const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimers: activeTimersMap, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
     if (!cloudReady.current) return;
     if (skipNextCloudSave.current) {
       skipNextCloudSave.current = false;
@@ -742,7 +843,128 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       pendingSave.current = false;
       clearTimeout(timer);
     };
-  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
+  }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimersMap, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
+
+  // Controle de abas abertas + heartbeat + auto-parar/salvar ao fechar a última janela
+  const latestStateRef = useRef({
+    allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors,
+    plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimersMap,
+    assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, activeTimer,
+  });
+  latestStateRef.current = {
+    allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors,
+    plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimersMap,
+    assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, activeTimer,
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let finalizedOnClose = false;
+
+    const touchTab = () => {
+      try {
+        const raw = localStorage.getItem(OPEN_TABS_KEY);
+        const tabs = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        const nowTs = Date.now();
+        for (const [k, ts] of Object.entries(tabs)) {
+          if (nowTs - ts > 18_000) delete tabs[k];
+        }
+        tabs[tabId] = nowTs;
+        localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
+      } catch {}
+    };
+
+    touchTab();
+    const tabBeat = window.setInterval(touchTab, 5000);
+
+    const timerBeat = window.setInterval(() => {
+      const cur = latestStateRef.current.activeTimer;
+      if (!cur) return;
+      const updated = { ...cur, lastSeenAt: Date.now() };
+      writeLocalTimer(updated);
+      const actor = currentActorId();
+      setActiveTimersMap((prev) => ({ ...prev, [actor]: updated }));
+    }, 10_000);
+
+    const handleClose = () => {
+      if (finalizedOnClose) return;
+      finalizedOnClose = true;
+      let otherTabsOpen = false;
+      try {
+        const raw = localStorage.getItem(OPEN_TABS_KEY);
+        const tabs = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        delete tabs[tabId];
+        const nowTs = Date.now();
+        otherTabsOpen = Object.values(tabs).some((ts) => nowTs - ts < 18_000);
+        localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
+      } catch {}
+
+      const snap = latestStateRef.current;
+      const curTimer = snap.activeTimer;
+      if (!otherTabsOpen && curTimer) {
+        const elapsedMs = Math.max(0, Date.now() - curTimer.startedAt) + (curTimer.accumulatedSeconds ?? 0) * 1000;
+        const actor = currentActorId();
+        let nextLogs = snap.timeLogs;
+        if (elapsedMs >= 1000) {
+          const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
+          const d = new Date();
+          const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const refTask = snap.allTasks.find((t) => t.id === curTimer.taskId);
+          const created: TimeLog = {
+            id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            taskId: curTimer.taskId,
+            personId: actor !== "default" ? actor : curTimer.personId,
+            workDate,
+            hours,
+            notes: "Cronômetro automático (salvo ao fechar)",
+            taskTitle: refTask?.title,
+            projectCode: refTask?.projectCode,
+            sandechCode: refTask?.sandechCode,
+          };
+          nextLogs = [created, ...snap.timeLogs];
+        }
+        writeLocalTimer(null);
+        const nextTimers = { ...snap.activeTimersMap };
+        delete nextTimers[actor];
+        saveCloudStateKeepalive({
+          tasks: snap.allTasks,
+          projects: snap.projects,
+          parentProjects: snap.parentProjects,
+          projectPhases: snap.projectPhases,
+          stages: snap.stages,
+          availableSubtags: snap.availableSubtags,
+          subtagColors: snap.subtagColors,
+          plannedEmissions: snap.plannedEmissions,
+          taskComments: snap.taskComments,
+          mentionNotifications: snap.mentionNotifications,
+          timeLogs: nextLogs,
+          activeTimers: nextTimers,
+          assignmentNotifications: snap.assignmentNotifications,
+          companies: snap.companies,
+          revTrash: snap.revTrash,
+          people: snap.people,
+          customDocTypes: snap.customDocTypes,
+          hiddenDocTypes: snap.hiddenDocTypes,
+        });
+      }
+    };
+
+    window.addEventListener("pagehide", handleClose);
+    window.addEventListener("beforeunload", handleClose);
+    return () => {
+      window.clearInterval(tabBeat);
+      window.clearInterval(timerBeat);
+      window.removeEventListener("pagehide", handleClose);
+      window.removeEventListener("beforeunload", handleClose);
+      try {
+        const raw = localStorage.getItem(OPEN_TABS_KEY);
+        const tabs = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        delete tabs[tabId];
+        localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
+      } catch {}
+    };
+  }, []);
 
   const companyOf = (code: string) => {
     const p = projects.find((x) => x.code === code) ?? parentProjects.find((x) => x.code === code);
@@ -1250,7 +1472,16 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     deleteTimeLog: (id) => setTimeLogs((ls) => ls.filter((l) => l.id !== id)),
     activeTimer,
     startTimer: (taskId) => {
-      setActiveTimer({ taskId, startedAt: Date.now() });
+      const actor = currentActorId();
+      const next: ActiveTimerState = {
+        taskId,
+        personId: actor !== "default" ? actor : undefined,
+        startedAt: Date.now(),
+        accumulatedSeconds: 0,
+        isRunning: true,
+        lastSeenAt: Date.now(),
+      };
+      setActiveTimer(next);
     },
     stopTimer: (personId) => {
       if (!activeTimer) return null;
