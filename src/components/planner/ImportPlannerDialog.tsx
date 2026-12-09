@@ -92,12 +92,27 @@ function parsePriority(raw: string): Priority {
 function parseCategory(cat: string): { company?: string; projectCode?: string; projectName?: string } {
   const clean = cat.trim();
   if (!clean) return {};
-  const m = clean.match(/^([A-Za-z0-9_]+)\s*-\s*([A-Za-z0-9_]+)(?:\s+(.+))?$/);
-  if (m) {
-    const company = m[1]!.toUpperCase();
-    const projectCode = `${company}-${m[2]!.toUpperCase()}`;
-    const projectName = (m[3] || clean).trim();
-    return { company, projectCode, projectName };
+  // Formato "EMPRESA - CODIGO Nome" (ou "EMPRESA · CODIGO Nome") onde EMPRESA não tem dígitos
+  const mCompany = clean.match(/^([A-Za-zÀ-ÿ_]{2,})\s*[-·]\s*([A-Za-z0-9_.-]+)(?:\s+(.+))?$/);
+  if (mCompany) {
+    const first = mCompany[1]!;
+    const second = mCompany[2]!;
+    const rest = mCompany[3]?.trim();
+    const company = first.toUpperCase();
+    // Se second tem dígitos (ex: "PRIO - 24.332 Adequação" ou "PRIO - PRJ-1420"), é código do projeto
+    if (/\d/.test(second)) {
+      const projectCode = `${company}-${second.toUpperCase()}`;
+      const projectName = rest ? `${second} ${rest}`.trim() : clean;
+      return { company, projectCode, projectName };
+    }
+    // Ex: "PRIO - Adequação de Compressores" -> company=PRIO, projectName="Adequação de Compressores"
+    const fullName = rest ? `${second} ${rest}`.trim() : second;
+    return { company, projectCode: `${company}-${fullName.slice(0, 12).toUpperCase().replace(/\s+/g, "_")}`, projectName: fullName };
+  }
+  // Formato "CODIGO - Nome" onde CODIGO tem dígitos/pontos (ex: "24.332 - Adequação" ou "PRJ-1420 - Compressores")
+  const mCode = clean.match(/^([A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*)\s*[-·]\s*(.+)$/);
+  if (mCode) {
+    return { projectCode: mCode[1]!.toUpperCase(), projectName: mCode[2]!.trim() || clean };
   }
   return { projectCode: clean.toUpperCase(), projectName: clean };
 }
@@ -372,7 +387,9 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       if (labelsRaw.split(/[;,]/).some((lbl) => norm(lbl) === "card padrao")) continue;
 
       const plannerTaskId = get(cells, "Identificação da tarefa", "ID da tarefa", "Task ID") || undefined;
-      const categoryRaw = get(cells, "Categoria", "Nome do bucket", "Bucket Name", "Bucket");
+      // No Microsoft Planner, o projeto está sempre nos Buckets ("Nome do bucket" / "Bucket Name")
+      const bucketRaw = get(cells, "Nome do bucket", "Bucket Name", "Bucket", "Nome do depósito");
+      const categoryRaw = bucketRaw || get(cells, "Categoria");
       const statusRaw = get(cells, "Status", "Progresso", "Progress");
       const priorityRaw = get(cells, "Prioridade", "Priority");
       const assignedRaw = get(cells, "Atribuído a", "Assigned To");
@@ -395,7 +412,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         completedAt = doneDate ? `${doneDate}T12:00:00.000Z` : new Date().toISOString();
       }
       else if (stageName) mappedStatus = stageName;
-      else if (categoryRaw && !catInfo.company) {
+      else if (!bucketRaw && categoryRaw && !catInfo.company) {
         const existingStage = stages.find((s) => norm(s.name) === norm(categoryRaw));
         if (existingStage) mappedStatus = existingStage.name;
       }
@@ -479,10 +496,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         continue;
       }
 
-      // Resolve project & company
+      // Resolve project & company (priorizando o Bucket do Planner)
       let projectCode = targetProjectCode || "IMP";
       if (autoFromCategory && r.inferredProjectCode) {
-        let cid = targetCompanyId;
+        let cid = targetCompanyId || companies[0]?.id || "";
         if (r.inferredCompany) {
           const foundCid = companyMap.get(r.inferredCompany.toLowerCase());
           if (foundCid) cid = foundCid;
@@ -491,8 +508,15 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
             companyMap.set(r.inferredCompany.toLowerCase(), cid);
           }
         }
-        if (cid) {
-          const pCode = r.inferredProjectCode.toUpperCase();
+        const pCode = r.inferredProjectCode.toUpperCase();
+        const existingParent = parentProjects.find(
+          (pp) =>
+            pp.code.toUpperCase() === pCode ||
+            (r.inferredProjectName && norm(pp.name) === norm(r.inferredProjectName)),
+        );
+        if (existingParent) {
+          projectCode = existingParent.code;
+        } else if (cid) {
           if (!projectSet.has(pCode)) {
             addParentProject({
               code: pCode,
@@ -602,7 +626,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
               <Checkbox checked={autoFromCategory} onCheckedChange={(c) => setAutoFromCategory(Boolean(c))} />
-              Criar/vincular Empresa e Projeto automaticamente pela planilha
+              Criar/vincular Projeto automaticamente pelos Buckets do Planner
             </label>
             <label className="flex items-center gap-2">
               <Checkbox checked={updateDuplicates} onCheckedChange={(c) => setUpdateDuplicates(Boolean(c))} />
