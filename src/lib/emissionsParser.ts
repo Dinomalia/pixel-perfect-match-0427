@@ -87,8 +87,13 @@ function findHeaderRowIndex(rows: unknown[][]): { headerIndex: number; headers: 
     const cells = (rows[i] ?? []).map((c) => String(c ?? "").trim());
     const normalized = cells.map(normHeader);
     const hasSandech = normalized.some((h) => h.includes("sandech"));
-    const hasForecast = normalized.some((h) => h.includes("data previsao") || h === "previsao");
-    if (hasSandech && (hasForecast || normalized.includes("titulo"))) {
+    const hasForecast = normalized.some(
+      (h) => h.includes("data previsao") || h === "previsao" || h === "data de emissao" || h === "data emissao",
+    );
+    const hasTitle = normalized.some(
+      (h) => h === "titulo" || h.includes("titulo") || h === "documento" || h.includes("documento"),
+    );
+    if (hasSandech && (hasForecast || hasTitle)) {
       return { headerIndex: i, headers: cells };
     }
   }
@@ -153,12 +158,35 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
   const cCoordinator = colIdx([(h) => h === "coordenador", (h) => h.includes("coordenador")]);
   const cSandech = colIdx([(h) => h.includes("sandech")]);
   const cGrd = colIdx([(h) => h.includes("grd")]);
-  const cTitle = colIdx([(h) => h === "titulo", (h) => h.includes("titulo")]);
+  const cTitle = colIdx([
+    (h) => h === "titulo",
+    (h) => h.includes("titulo"),
+    (h) => h === "documento",
+    (h) => h.includes("documento"),
+    (h) => h === "descricao",
+  ]);
   const cDiscipline = colIdx([(h) => h === "disciplina", (h) => h.includes("disciplina")]);
-  const cGedStatus = colIdx([(h) => h === "situacao ged", (h) => h.includes("situacao ged")]);
-  const cEmissionStatus = colIdx([(h) => h === "situacao", (h) => h.includes("situacao") && !h.includes("ged")]);
-  const cForecastDate = colIdx([(h) => h === "data previsao", (h) => h.includes("previsao")]);
-  const cEmissionDate = colIdx([(h) => h === "data emissao", (h) => h.includes("emissao") && !h.includes("situacao")]);
+  const cGedStatus = colIdx([
+    (h) => h === "situacao ged",
+    (h) => h.includes("situacao ged"),
+    (h) => h === "revisao atual",
+    (h) => h.includes("revisao"),
+  ]);
+  const cEmissionStatus = colIdx([
+    (h) => h === "situacao",
+    (h) => h.includes("situacao") && !h.includes("ged"),
+    (h) => h === "obs",
+    (h) => h.includes("observ"),
+  ]);
+  const cForecastDate = colIdx([
+    (h) => h === "data previsao",
+    (h) => h.includes("previsao"),
+  ]);
+  const cEmissionDate = colIdx([
+    (h) => h === "data de emissao",
+    (h) => h === "data emissao",
+    (h) => h.includes("emissao") && !h.includes("situacao"),
+  ]);
   const cDelta = colIdx([(h) => h.includes("dias"), (h) => h.includes("delta"), (h) => h.includes("emis") && h.includes("prev")]);
   const cWeek = colIdx([(h) => h.includes("semana")]);
   const cGedLink = colIdx([(h) => h.includes("link ged"), (h) => h.includes("link")]);
@@ -174,8 +202,13 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
     const sandechCode = cellStr(cSandech) || cellStr(cGrd) || title;
     if (!sandechCode) continue;
 
-    const forecastDate = cForecastDate >= 0 ? parseEmissionDate(row[cForecastDate]) : "";
+    const forecastDateRaw = cForecastDate >= 0 ? parseEmissionDate(row[cForecastDate]) : "";
     const emissionDateRaw = cEmissionDate >= 0 ? parseEmissionDate(row[cEmissionDate]) : "";
+    // In Sprint spreadsheets there is only "Data de emissão" (planned emission date for the sprint),
+    // so when there is no dedicated "Data Previsão" column, treat it as forecast_date and leave emission_date null.
+    const isSprintFormat = cForecastDate < 0 && cEmissionDate >= 0;
+    const forecastDate = isSprintFormat ? emissionDateRaw : forecastDateRaw;
+    const emissionDate = isSprintFormat ? null : (emissionDateRaw || null);
     const weekRaw = cWeek >= 0 ? Number(String(row[cWeek] ?? "").replace(/[^\d]/g, "")) : 0;
     const hasWeek = Number.isFinite(weekRaw) && weekRaw > 0;
     // Keep every identified GED document. The import dialog supplies the chosen week,
@@ -203,9 +236,9 @@ export function parseEmissionsWorkbook(wb: XLSX.WorkBook): ParsedEmissionsResult
       title: title || sandechCode,
       discipline: cellStr(cDiscipline),
       ged_status: cellStr(cGedStatus),
-      emission_status: cellStr(cEmissionStatus) || (emissionDateRaw ? "Emitido" : "Não Emitido"),
+      emission_status: cellStr(cEmissionStatus) || (emissionDate ? "Emitido" : "Não Emitido"),
       forecast_date: forecastDate,
-      emission_date: emissionDateRaw || null,
+      emission_date: emissionDate,
       delta_days: cDelta >= 0 ? parseDeltaDays(row[cDelta]) : null,
       week_number: weekNumber,
       ged_link: gedLink && /^https?:\/\//i.test(gedLink) ? gedLink : gedLink || null,

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Scissors, Search, Send, Settings, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Scissors, Search, Send, Settings, Upload, X } from "lucide-react";
+import * as XLSX from "xlsx";
+import { jsPDF } from "jspdf";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -167,6 +169,19 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
   const dayWidth = zoom === "day" ? 32 : 20;
   const rowH = 44;
 
+  const focusedWeekStart = useMemo(
+    () => (rangeStart && isValid(parseISO(rangeStart)) ? weekStart(parseISO(rangeStart)) : addDays(weekStart(today ?? new Date()), offset)),
+    [today, offset, rangeStart],
+  );
+  const focusedWeekEnd = useMemo(() => addDays(focusedWeekStart, 6), [focusedWeekStart]);
+  const isCurrentWeek = offset === 0 && !rangeStart && !rangeEnd;
+  const focusedWeekLabel = useMemo(() => {
+    const sameYear = focusedWeekStart.getFullYear() === focusedWeekEnd.getFullYear();
+    return sameYear
+      ? `${format(focusedWeekStart, "dd/MM")} - ${format(focusedWeekEnd, "dd/MM")}`
+      : `${format(focusedWeekStart, "dd/MM/yy")} - ${format(focusedWeekEnd, "dd/MM/yy")}`;
+  }, [focusedWeekStart, focusedWeekEnd]);
+
   const start = useMemo(() => {
     if (rangeStart && isValid(parseISO(rangeStart))) return parseISO(rangeStart);
     return today ? addDays(weekStart(today), offset - 7) : new Date();
@@ -329,6 +344,207 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     toast.info(cutting ? `Dia ${fmtDate(dayStr)} cortado da barra` : `Dia ${fmtDate(dayStr)} restaurado na barra`);
   };
 
+  const exportWeekExcel = () => {
+    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(focusedWeekStart, i));
+    const startKey = dateKey(focusedWeekStart);
+    const endKey = dateKey(focusedWeekEnd);
+    const weekTasks = sortList(live).filter((t) => taskStartStr(t) <= endKey && t.dueDate >= startKey);
+    if (weekTasks.length === 0) {
+      toast.info("Nenhum documento programado na semana selecionada.");
+      return;
+    }
+
+    const dayHeaders = weekDays.map((d) => format(d, "EEE dd/MM", { locale: ptBR }));
+    const rows = weekTasks.map((t) => {
+      const tStart = taskStartStr(t);
+      const tEnd = t.dueDate;
+      const excluded = new Set(t.excludedDays ?? []);
+      const assignees = t.assignees.map((id) => nameOf(id) ?? id).join(", ") || "Não atribuído";
+      const row: Record<string, string> = {
+        "Código SANDECH": t.sandechCode || t.projectCode || "",
+        Documento: t.title,
+        Projeto: t.projectCode,
+        Status: t.status,
+        Responsável: assignees,
+        Início: fmtDate(tStart),
+        Fim: fmtDate(tEnd),
+      };
+      weekDays.forEach((d, idx) => {
+        const key = dateKey(d);
+        const label = dayHeaders[idx]!;
+        if (key < tStart || key > tEnd) row[label] = "";
+        else if (excluded.has(key)) row[label] = "× (Cortado)";
+        else if (key === tEnd) row[label] = "⚙ Conclusão";
+        else row[label] = "■";
+      });
+      return row;
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws["!cols"] = [
+      { wch: 22 },
+      { wch: 40 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 12 },
+      { wch: 12 },
+      ...weekDays.map(() => ({ wch: 13 })),
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `Semana ${format(focusedWeekStart, "dd-MM")}`);
+    XLSX.writeFile(wb, `cronograma-${format(focusedWeekStart, "dd-MM")}_a_${format(focusedWeekEnd, "dd-MM-yyyy")}.xlsx`);
+    toast.success(`Excel exportado (${weekTasks.length} documento(s))`);
+  };
+
+  const hexToRgb = (hex: string): [number, number, number] => {
+    const clean = hex.replace("#", "");
+    if (clean.length !== 6) return [124, 29, 46];
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? [r, g, b] : [124, 29, 46];
+  };
+
+  const exportWeekPdf = () => {
+    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(focusedWeekStart, i));
+    const startKey = dateKey(focusedWeekStart);
+    const endKey = dateKey(focusedWeekEnd);
+    const weekTasks = sortList(live).filter((t) => taskStartStr(t) <= endKey && t.dueDate >= startKey);
+    if (weekTasks.length === 0) {
+      toast.info("Nenhum documento programado na semana selecionada.");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 10;
+    const infoW = 112; // Code+Title + Assignee + Status
+    const dayColW = (pageW - margin * 2 - infoW) / 7;
+    const rowHeight = 8.5;
+
+    const drawHeader = (pageNum: number) => {
+      doc.setFillColor(124, 29, 46);
+      doc.rect(margin, margin, pageW - margin * 2, 13, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.text("MEC JR — Cronograma Semanal", margin + 3, margin + 5.8);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.text(
+        `Semana: ${format(focusedWeekStart, "dd/MM/yyyy")} a ${format(focusedWeekEnd, "dd/MM/yyyy")}  •  ${weekTasks.length} documento(s)  •  Pág. ${pageNum}`,
+        margin + 3,
+        margin + 10.5,
+      );
+
+      // Legend
+      doc.setTextColor(60, 60, 60);
+      doc.setFontSize(7.5);
+      doc.text("Legenda: Barra colorida = Ativo (cor do responsável)   |   ● = Dia de conclusão   |   × = Dia cortado", margin, margin + 17.5);
+
+      // Table column headers
+      const hy = margin + 20;
+      doc.setFillColor(242, 244, 247);
+      doc.setDrawColor(215, 218, 224);
+      doc.rect(margin, hy, pageW - margin * 2, 8, "FD");
+      doc.setTextColor(30, 30, 30);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.text("Documento / Código", margin + 2, hy + 5.2);
+      doc.text("Resp.", margin + 68, hy + 5.2);
+      doc.text("Status", margin + 90, hy + 5.2);
+
+      weekDays.forEach((d, idx) => {
+        const dx = margin + infoW + idx * dayColW;
+        if (isWeekend(d)) {
+          doc.setFillColor(232, 235, 240);
+          doc.rect(dx, hy, dayColW, 8, "FD");
+        } else {
+          doc.rect(dx, hy, dayColW, 8, "D");
+        }
+        const label = format(d, "EEE dd/MM", { locale: ptBR });
+        doc.text(label.charAt(0).toUpperCase() + label.slice(1), dx + dayColW / 2, hy + 5.2, { align: "center" });
+      });
+
+      return hy + 8;
+    };
+
+    let pageNum = 1;
+    let y = drawHeader(pageNum);
+
+    weekTasks.forEach((t, rowIdx) => {
+      if (y + rowHeight > pageH - margin) {
+        doc.addPage();
+        pageNum += 1;
+        y = drawHeader(pageNum);
+      }
+
+      const tStart = taskStartStr(t);
+      const tEnd = t.dueDate;
+      const excluded = new Set(t.excludedDays ?? []);
+      const firstPerson = people.find((p) => p.id === t.assignees[0]);
+      const [r, g, b] = hexToRgb(getPersonColor(firstPerson));
+      const assigneeShort = (firstPerson?.name ?? "N/A").split(" ").slice(0, 2).join(" ");
+
+      // Row background
+      if (rowIdx % 2 === 1) {
+        doc.setFillColor(250, 250, 252);
+        doc.rect(margin, y, infoW, rowHeight, "F");
+      }
+      doc.setDrawColor(225, 228, 232);
+      doc.rect(margin, y, infoW, rowHeight, "D");
+
+      // Document text
+      const code = t.sandechCode || t.projectCode;
+      const titleClipped = `${code ? `${code} · ` : ""}${t.title}`.slice(0, 40);
+      doc.setTextColor(25, 25, 25);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.2);
+      doc.text(titleClipped, margin + 2, y + 5.3);
+      doc.setTextColor(80, 80, 80);
+      doc.text(assigneeShort.slice(0, 13), margin + 68, y + 5.3);
+      doc.text(t.status.slice(0, 14), margin + 90, y + 5.3);
+
+      // Day cells + Gantt bar segments
+      weekDays.forEach((d, idx) => {
+        const key = dateKey(d);
+        const dx = margin + infoW + idx * dayColW;
+        if (isWeekend(d)) {
+          doc.setFillColor(244, 245, 248);
+          doc.rect(dx, y, dayColW, rowHeight, "F");
+        }
+        doc.setDrawColor(225, 228, 232);
+        doc.rect(dx, y, dayColW, rowHeight, "D");
+
+        const inRange = key >= tStart && key <= tEnd;
+        if (!inRange) return;
+
+        if (excluded.has(key)) {
+          doc.setTextColor(180, 40, 40);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(8);
+          doc.text("×", dx + dayColW / 2, y + 5.5, { align: "center" });
+        } else {
+          doc.setFillColor(r, g, b);
+          doc.roundedRect(dx + 0.8, y + 1.6, dayColW - 1.6, rowHeight - 3.2, 1, 1, "F");
+          if (key === tEnd) {
+            doc.setFillColor(255, 255, 255);
+            doc.circle(dx + dayColW - 3.2, y + rowHeight / 2, 1.4, "F");
+            doc.setDrawColor(30, 30, 30);
+            doc.circle(dx + dayColW - 3.2, y + rowHeight / 2, 1.4, "D");
+          }
+        }
+      });
+
+      y += rowHeight;
+    });
+
+    doc.save(`cronograma-${format(focusedWeekStart, "dd-MM")}_a_${format(focusedWeekEnd, "dd-MM-yyyy")}.pdf`);
+    toast.success(`PDF exportado (${weekTasks.length} documento(s))`);
+  };
+
   const allVisibleSelected = live.length > 0 && live.every((t) => selectedIds.includes(t.id));
   const toggleSelectAll = () => {
     if (allVisibleSelected) setSelectedIds([]);
@@ -350,10 +566,18 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
           <div>
-            <h2 className="text-xl font-bold">Cronograma</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold">Cronograma</h2>
+              {subView === "gantt" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  Semana: {format(focusedWeekStart, "dd/MM")} — {format(focusedWeekEnd, "dd/MM/yyyy")}
+                </span>
+              )}
+            </div>
             <p className="text-sm text-muted-foreground">
               {subView === "gantt"
-                ? `${format(start, "dd MMM", { locale: ptBR })} — ${format(addDays(start, days - 1), "dd MMM yyyy", { locale: ptBR })} · ${live.length} documento(s)`
+                ? `Visão: ${format(start, "dd MMM", { locale: ptBR })} — ${format(addDays(start, days - 1), "dd MMM yyyy", { locale: ptBR })} · ${live.length} documento(s)`
                 : "Previsão de Emissões SANDECH da Semana"}
             </p>
           </div>
@@ -376,15 +600,56 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
                   <PanelLeftOpen className="mr-1.5 h-4 w-4" />Mostrar painel
                 </Button>
               )}
+              <Button type="button" size="sm" variant="outline" onClick={exportWeekExcel} title="Exportar semana selecionada para Excel">
+                <FileSpreadsheet className="mr-1.5 h-4 w-4 text-emerald-600" />Exportar Excel
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={exportWeekPdf} title="Exportar semana selecionada para PDF">
+                <FileText className="mr-1.5 h-4 w-4 text-rose-600" />Exportar PDF
+              </Button>
               <Tabs value={zoom} onValueChange={(v) => setZoom(v as "day" | "week")}>
                 <TabsList className="h-9">
                   <TabsTrigger value="day" className="text-xs">Dia</TabsTrigger>
                   <TabsTrigger value="week" className="text-xs">Semana</TabsTrigger>
                 </TabsList>
               </Tabs>
-              <Button size="icon" variant="outline" aria-label="Período anterior" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset((v) => v - 14); }}><ChevronLeft /></Button>
-              <Button variant="outline" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset(0); }}>Hoje</Button>
-              <Button size="icon" variant="outline" aria-label="Próximo período" onClick={() => { setRangeStart(""); setRangeEnd(""); setOffset((v) => v + 14); }}><ChevronRight /></Button>
+              <div className="inline-flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label="Semana anterior"
+                  onClick={() => {
+                    setRangeStart("");
+                    setRangeEnd("");
+                    setOffset((v) => v - 7);
+                  }}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Button
+                  variant={isCurrentWeek ? "secondary" : "outline"}
+                  className="min-w-[136px] justify-center font-medium tabular-nums"
+                  title={isCurrentWeek ? "Você está na semana atual" : "Clique para voltar para a semana atual (Hoje)"}
+                  onClick={() => {
+                    setRangeStart("");
+                    setRangeEnd("");
+                    setOffset(0);
+                  }}
+                >
+                  {isCurrentWeek ? "Hoje" : focusedWeekLabel}
+                </Button>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label="Próxima semana"
+                  onClick={() => {
+                    setRangeStart("");
+                    setRangeEnd("");
+                    setOffset((v) => v + 7);
+                  }}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
               <Button
                 type="button"
                 variant={fullscreen ? "default" : "outline"}
