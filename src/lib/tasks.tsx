@@ -1415,19 +1415,44 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     upsertPlannedEmissionsList: (items) => {
       if (items.length === 0) return;
       const nowIso = new Date().toISOString();
+      const normKey = (code: string, title: string, week: number) =>
+        `${(code || title).trim().toUpperCase()}::${week}`;
       setPlannedEmissions((prev) => {
         const map = new Map<string, PlannedEmission>();
         for (const row of prev) {
-          map.set(`${row.sandech_code.toUpperCase()}::${row.week_number}`, row);
+          map.set(normKey(row.sandech_code, row.title, row.week_number), row);
         }
         for (const item of items) {
-          const key = `${item.sandech_code.toUpperCase()}::${item.week_number}`;
+          const key = normKey(item.sandech_code, item.title, item.week_number);
           const existing = map.get(key);
-          map.set(key, {
-            ...item,
-            id: existing?.id ?? `em-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            imported_at: nowIso,
-          });
+          if (!existing) {
+            map.set(key, {
+              ...item,
+              sandech_code: item.sandech_code.trim(),
+              id: `em-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              imported_at: nowIso,
+            });
+          } else {
+            map.set(key, {
+              ...existing,
+              project_name: item.project_name || existing.project_name,
+              coordinator: item.coordinator || existing.coordinator,
+              sandech_code: item.sandech_code.trim() || existing.sandech_code,
+              grd_code: item.grd_code || existing.grd_code,
+              title: item.title || existing.title,
+              discipline: item.discipline || existing.discipline,
+              ged_status: item.ged_status && item.ged_status !== "-" ? item.ged_status : existing.ged_status,
+              emission_status:
+                item.emission_status && item.emission_status !== "Não Emitido"
+                  ? item.emission_status
+                  : existing.emission_status,
+              forecast_date: item.forecast_date || existing.forecast_date,
+              emission_date: item.emission_date || existing.emission_date,
+              delta_days: item.delta_days ?? existing.delta_days,
+              ged_link: item.ged_link || existing.ged_link,
+              imported_at: nowIso,
+            });
+          }
         }
         return Array.from(map.values()).sort(
           (a, b) => b.week_number - a.week_number || a.forecast_date.localeCompare(b.forecast_date),
