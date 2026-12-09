@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { CheckCircle2, FileSpreadsheet, Loader2, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +27,7 @@ export function ImportEmissionsDialog({
 }) {
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ParsedEmissionsResult | null>(null);
+  const [onlyMecanica, setOnlyMecanica] = useState(true);
   const [saving, setSaving] = useState(false);
   const [weekStartDate, setWeekStartDate] = useState(() => getEmissionWeek().startDate);
   const { tasks } = useTasks();
@@ -35,10 +37,28 @@ export function ImportEmissionsDialog({
     if (open) setWeekStartDate(getEmissionWeek().startDate);
   }, [open]);
 
+  const isMecanica = (d?: string | null) =>
+    (d ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .includes("mecanica");
+
+  const hasMecanica = useMemo(
+    () => (parsed?.items ?? []).some((item) => isMecanica(item.discipline)),
+    [parsed],
+  );
+
   const selectedWeek = getEmissionWeekFromDateKey(weekStartDate) ?? getEmissionWeek();
+  const filteredParsedItems = useMemo(() => {
+    const items = parsed?.items ?? [];
+    if (!onlyMecanica || !hasMecanica) return items;
+    return items.filter((item) => isMecanica(item.discipline));
+  }, [parsed, onlyMecanica, hasMecanica]);
+
   const importItems = useMemo(
-    () => assignEmissionWeek(parsed?.items ?? [], selectedWeek.weekNumber),
-    [parsed, selectedWeek.weekNumber],
+    () => assignEmissionWeek(filteredParsedItems, selectedWeek.weekNumber),
+    [filteredParsedItems, selectedWeek.weekNumber],
   );
 
   const existingKeys = useMemo(
@@ -76,7 +96,14 @@ export function ImportEmissionsDialog({
         return;
       }
       setParsed(res);
-      toast.success(`${res.items.length} documento(s) lido(s) da aba "${res.sheetName}"`);
+      const hasMec = res.items.some((item) => isMecanica(item.discipline));
+      setOnlyMecanica(hasMec);
+      const mecCount = hasMec ? res.items.filter((item) => isMecanica(item.discipline)).length : res.items.length;
+      toast.success(
+        hasMec
+          ? `${res.items.length} documento(s) lido(s) da aba "${res.sheetName}" (${mecCount} de Mecânica)`
+          : `${res.items.length} documento(s) lido(s) da aba "${res.sheetName}"`,
+      );
     } catch (err) {
       setParsed(null);
       toast.error(err instanceof Error ? err.message : "Falha ao ler a planilha de emissões.");
@@ -190,9 +217,22 @@ export function ImportEmissionsDialog({
                 </div>
               </div>
 
-              <p className="text-xs text-muted-foreground">
-                Todas as {summary.total} linhas de documentos da planilha serão importadas · {summary.withCard} reconhecida(s) em cards do Kanban.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {onlyMecanica && hasMecanica
+                    ? `Mostrando apenas Mecânica: ${summary.total} de ${parsed.items.length} linha(s) serão importadas · ${summary.withCard} reconhecida(s) em cards do Kanban.`
+                    : `Todas as ${summary.total} linhas de documentos da planilha serão importadas · ${summary.withCard} reconhecida(s) em cards do Kanban.`}
+                </p>
+                {hasMecanica && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium">
+                    <Checkbox
+                      checked={onlyMecanica}
+                      onCheckedChange={(v) => setOnlyMecanica(Boolean(v))}
+                    />
+                    Focar apenas em Mecânica
+                  </label>
+                )}
+              </div>
 
               <div className="max-h-64 overflow-auto rounded-lg border border-border">
                 <table className="w-full text-left text-xs">
@@ -201,6 +241,7 @@ export function ImportEmissionsDialog({
                       <th className="p-2">Semana</th>
                       <th className="p-2">Nº SANDECH</th>
                       <th className="p-2">Título</th>
+                      <th className="p-2">Disciplina</th>
                       <th className="p-2">Projeto</th>
                       <th className="p-2">Previsão</th>
                       <th className="p-2">Situação</th>
@@ -213,6 +254,7 @@ export function ImportEmissionsDialog({
                         <td className="p-2 font-mono font-semibold">S{item.week_number}</td>
                         <td className="p-2 font-mono text-[11px]">{item.sandech_code}</td>
                         <td className="max-w-[220px] truncate p-2 font-medium">{item.title}</td>
+                        <td className="p-2 text-muted-foreground">{item.discipline || "—"}</td>
                         <td className="p-2 text-muted-foreground">{item.project_name}</td>
                          <td className="p-2 font-mono">{item.forecast_date ? item.forecast_date.split("-").reverse().join("/") : "Sem previsão"}</td>
                         <td className="p-2">{item.emission_status}</td>
@@ -237,7 +279,7 @@ export function ImportEmissionsDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-          <Button type="button" onClick={() => void handleConfirm()} disabled={!parsed || saving}>
+          <Button type="button" onClick={() => void handleConfirm()} disabled={!parsed || importItems.length === 0 || saving}>
             {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             Confirmar importação ({summary.total})
           </Button>
