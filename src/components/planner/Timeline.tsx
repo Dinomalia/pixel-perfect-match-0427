@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { fmtDate, getPersonColor, getStageColor, getStatusStyle, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { dateKey, deliveryAlert, ganttStart, personalDeliveries, weekStart } from "@/lib/timeline";
@@ -346,6 +346,30 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     toast.info(cutting ? `Dia ${fmtDate(dayStr)} cortado da barra` : `Dia ${fmtDate(dayStr)} restaurado na barra`);
   };
 
+  const orderedAssignees = (t: Task) => {
+    const list = t.assignees
+      .map((id) => people.find((p) => p.id === id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    if (personFilter !== "all" && personFilter !== "__none__") {
+      list.sort((a, b) => (a.id === personFilter ? -1 : b.id === personFilter ? 1 : 0));
+    }
+    return list;
+  };
+
+  const activeFilterSummary = () => {
+    const parts: string[] = [];
+    if (personFilter === "__none__") parts.push("Resp.: Sem responsável");
+    else if (personFilter !== "all") parts.push(`Resp.: ${nameOf(personFilter) ?? personFilter}`);
+    if (statusFilter !== "active" && statusFilter !== "all") parts.push(`Status: ${statusFilter}`);
+    else if (statusFilter === "all") parts.push("Status: Todos");
+    if (tagFilter !== "all") parts.push(`Rótulo: ${tagFilter}`);
+    if (searchQuery.trim()) parts.push(`Busca: "${searchQuery.trim()}"`);
+    if (onlyPlanned) parts.push("Apenas planejados");
+    if (onlyLinkedEmission) parts.push("Apenas em Emissões");
+    if (includeCompleted) parts.push("Incluir concluídos");
+    return parts.join(" · ");
+  };
+
   const exportWeekExcel = (spanDays: 7 | 15) => {
     const periodEnd = addDays(focusedWeekStart, spanDays - 1);
     const periodDays = Array.from({ length: spanDays }, (_, i) => addDays(focusedWeekStart, i));
@@ -362,13 +386,14 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       const tStart = taskStartStr(t);
       const tEnd = t.dueDate;
       const excluded = new Set(t.excludedDays ?? []);
-      const assignees = t.assignees.map((id) => nameOf(id) ?? id).join(", ") || "Não atribuído";
+      const assigneesList = orderedAssignees(t);
+      const sigs = assigneesList.map((p) => initials(p.name)).join(", ") || "—";
       const row: Record<string, string> = {
         "Código SANDECH": t.sandechCode || t.projectCode || "",
         Documento: t.title,
         Projeto: t.projectCode,
         Status: t.status,
-        Responsável: assignees,
+        "Resp.": sigs,
         Início: fmtDate(tStart),
         Fim: fmtDate(tEnd),
       };
@@ -389,7 +414,7 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       { wch: 40 },
       { wch: 16 },
       { wch: 16 },
-      { wch: 24 },
+      { wch: 12 },
       { wch: 12 },
       { wch: 12 },
       ...periodDays.map(() => ({ wch: 12 })),
@@ -425,8 +450,11 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
     const pageH = doc.internal.pageSize.getHeight();
     const margin = 10;
     const infoW = spanDays === 15 ? 98 : 112;
+    const respX = spanDays === 15 ? 58 : 68;
+    const statusX = spanDays === 15 ? 74 : 86;
     const dayColW = (pageW - margin * 2 - infoW) / spanDays;
     const rowHeight = 8.5;
+    const filterNote = activeFilterSummary();
 
     const drawHeader = (pageNum: number) => {
       doc.setFillColor(124, 29, 46);
@@ -436,12 +464,9 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       doc.setFontSize(12);
       doc.text(`MEC JR — Cronograma (${spanDays} dias)`, margin + 3, margin + 5.8);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.text(
-        `Período: ${format(focusedWeekStart, "dd/MM/yyyy")} a ${format(periodEnd, "dd/MM/yyyy")}  •  ${periodTasks.length} documento(s)  •  Pág. ${pageNum}`,
-        margin + 3,
-        margin + 10.5,
-      );
+      doc.setFontSize(8.5);
+      const subText = `Período: ${format(focusedWeekStart, "dd/MM/yyyy")} a ${format(periodEnd, "dd/MM/yyyy")}  •  ${periodTasks.length} documento(s)${filterNote ? `  •  ${filterNote}` : ""}  •  Pág. ${pageNum}`;
+      doc.text(subText.slice(0, 145), margin + 3, margin + 10.5);
 
       // Legend
       doc.setTextColor(60, 60, 60);
@@ -457,8 +482,8 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.5);
       doc.text("Documento / Código", margin + 2, hy + 5.4);
-      doc.text("Resp.", margin + (spanDays === 15 ? 58 : 68), hy + 5.4);
-      doc.text("Status", margin + (spanDays === 15 ? 78 : 90), hy + 5.4);
+      doc.text("Resp.", margin + respX, hy + 5.4);
+      doc.text("Status", margin + statusX, hy + 5.4);
 
       periodDays.forEach((d, idx) => {
         const dx = margin + infoW + idx * dayColW;
@@ -496,9 +521,9 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
       const tStart = taskStartStr(t);
       const tEnd = t.dueDate;
       const excluded = new Set(t.excludedDays ?? []);
-      const firstPerson = people.find((p) => p.id === t.assignees[0]);
+      const assigneesList = orderedAssignees(t);
+      const firstPerson = assigneesList[0];
       const [r, g, b] = hexToRgb(getPersonColor(firstPerson));
-      const assigneeShort = (firstPerson?.name ?? "N/A").split(" ").slice(0, 2).join(" ");
 
       // Row background
       if (rowIdx % 2 === 1) {
@@ -510,14 +535,42 @@ export function TimelineView({ onEdit }: { onEdit: (task: Task) => void }) {
 
       // Document text
       const code = t.sandechCode || t.projectCode;
-      const titleClipped = `${code ? `${code} · ` : ""}${t.title}`.slice(0, spanDays === 15 ? 34 : 40);
+      const titleClipped = `${code ? `${code} · ` : ""}${t.title}`.slice(0, spanDays === 15 ? 34 : 42);
       doc.setTextColor(25, 25, 25);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7);
       doc.text(titleClipped, margin + 2, y + 5.3);
+
+      // Resp. colored initials badges (matching Cronograma avatars)
+      if (assigneesList.length === 0) {
+        doc.setTextColor(130, 130, 130);
+        doc.setFontSize(7);
+        doc.text("—", margin + respX + 2, y + 5.3);
+      } else {
+        const shown = assigneesList.slice(0, 2);
+        shown.forEach((p, idx) => {
+          const [pr, pg, pb] = hexToRgb(getPersonColor(p));
+          const cx = margin + respX + 3.2 + idx * 6.2;
+          const cy = y + rowHeight / 2;
+          doc.setFillColor(pr, pg, pb);
+          doc.circle(cx, cy, 2.8, "F");
+          doc.setTextColor(255, 255, 255);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(5.4);
+          doc.text(initials(p.name), cx, cy + 0.8, { align: "center" });
+        });
+        if (assigneesList.length > 2) {
+          doc.setTextColor(90, 90, 90);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(6);
+          doc.text(`+${assigneesList.length - 2}`, margin + respX + 12.6, y + 5.1);
+        }
+      }
+
       doc.setTextColor(80, 80, 80);
-      doc.text(assigneeShort.slice(0, 12), margin + (spanDays === 15 ? 58 : 68), y + 5.3);
-      doc.text(t.status.slice(0, 12), margin + (spanDays === 15 ? 78 : 90), y + 5.3);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.text(t.status.slice(0, 13), margin + statusX, y + 5.3);
 
       // Day cells + Gantt bar segments
       periodDays.forEach((d, idx) => {
