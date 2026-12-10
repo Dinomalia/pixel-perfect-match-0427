@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AddPersonDialog } from "@/components/planner/AddPersonDialog";
 import { Toaster } from "@/components/ui/sonner";
-import { TasksProvider, daysUntil, fmtDate, isOverdue, useTasks, type Status, type Task } from "@/lib/tasks";
+import { TasksProvider, canClearKanban, daysUntil, fmtDate, isOverdue, useTasks, type Status, type Task } from "@/lib/tasks";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
 import { exportKanbanToExcel } from "@/lib/exportExcel";
@@ -24,7 +24,7 @@ import { TaskViewDialog } from "@/components/planner/TaskViewDialog";
 import { copyPath } from "@/components/planner/Shared";
 import { StageManagerDialog } from "@/components/planner/StageManagerDialog";
 import { ImportPlannerDialog } from "@/components/planner/ImportPlannerDialog";
-import { TrashView, useUndoShortcut } from "@/components/planner/Trash";
+import { TrashView, toastDeleted, useUndoShortcut } from "@/components/planner/Trash";
 import { LoginScreen, clearAuthentication, restoreAuthentication } from "@/components/planner/LoginScreen";
 import { SelectPersonScreen } from "@/components/planner/SelectPersonScreen";
 
@@ -90,7 +90,7 @@ export const Route = createFileRoute("/")({
 type View = "home" | "kanban" | "dashboard" | "timeline" | "apps" | "trash";
 
 function App({ onLogout }: { onLogout?: () => void }) {
-  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, deduplicateTasks, clearKanban } = useTasks();
+  const { filtered, tasks, people, filters, setFilters, projects, parentProjects, projectPhases, companies, trash, companyOf, activeTimer, stopTimer, cancelTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications, clearKanban, undo } = useTasks();
   useUndoShortcut();
   const [view, setView] = useState<View>("home");
   const [selectedMe, setSelectedMe] = useState<string | null>(() => {
@@ -693,18 +693,25 @@ function App({ onLogout }: { onLogout?: () => void }) {
                 <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                   <Upload className="mr-1.5 h-4 w-4" />Importar Planner
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  title="Remover cards duplicados do Kanban"
-                  onClick={() => {
-                    const n = deduplicateTasks();
-                    if (n > 0) toast.success(`${n} card(s) duplicado(s) removido(s) para a Lixeira`);
-                    else toast.info("Nenhum card duplicado encontrado");
-                  }}
-                >
-                  Limpar duplicados
-                </Button>
+                {canClearKanban(currentPerson) && (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    title="Apagar todos os cards do Kanban"
+                    onClick={() => {
+                      const count = tasks.length;
+                      if (count === 0) {
+                        toast.info("O Kanban já está vazio");
+                        return;
+                      }
+                      if (!window.confirm(`Apagar todos os ${count} cards do Kanban? Eles serão movidos para a Lixeira.`)) return;
+                      clearKanban();
+                      toastDeleted(`${count} cards movidos para a Lixeira`, undo);
+                    }}
+                  >
+                    <Trash2 className="mr-1.5 h-4 w-4" />Apagar todos os cards
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={() => setStagesOpen(true)}>
                   <SlidersHorizontal className="mr-1.5 h-4 w-4" />Etapas
                 </Button>

@@ -137,6 +137,17 @@ export function normalizePeople(list: Person[]): Person[] {
   }));
 }
 
+export function canClearKanban(person: Pick<Person, "name"> | undefined): boolean {
+  if (!person) return false;
+  const normalizedName = person.name
+    .trim()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("pt-BR");
+  return normalizedName === "paulo victor veiga" || normalizedName === "paulo victor veiga marques graca";
+}
+
 export function getPersonColor(personOrId: Person | string | undefined, allPeople?: Person[]): string {
   if (!personOrId) return "#94a3b8";
   const p = typeof personOrId === "string"
@@ -1190,6 +1201,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return dupIds.size;
     },
     clearKanban: () => {
+      if (tasks.length === 0) return;
+      pushActionUndo("Exclusão de todos os cards do Kanban", allTasks);
       const d = now();
       setTasks((ts) => ts.map((t) => (t.deletedAt ? t : { ...t, deletedAt: d })));
     },

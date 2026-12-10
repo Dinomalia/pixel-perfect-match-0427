@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { selectRevision, updateRevision, TasksProvider, useTasks, type Task } from "@/lib/tasks";
+import { canClearKanban, selectRevision, updateRevision, TasksProvider, useTasks, type Task } from "@/lib/tasks";
 
 import { saveCloudState } from "@/lib/cloudStorage";
 
@@ -22,6 +22,28 @@ const document: Task = {
 afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
 
 describe("Revision integrity", () => {
+  it("shows the clear-Kanban action only to Paulo Victor Veiga", () => {
+    expect(canClearKanban({ name: "Paulo Victor Veiga" })).toBe(true);
+    expect(canClearKanban({ name: "Paulo Victor Veiga Marques Graça" })).toBe(true);
+    expect(canClearKanban({ name: "Yuri Gomes Oliveira" })).toBe(false);
+    expect(canClearKanban(undefined)).toBe(false);
+  });
+
+  it("clearing the Kanban moves every active card with its revisions to trash and undo restores all", () => {
+    const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
+    const before = structuredClone(result.current.tasks);
+    const allBefore = structuredClone(result.current.allTasks);
+    const people = structuredClone(result.current.people);
+    act(() => result.current.clearKanban());
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.allTasks).toHaveLength(allBefore.length);
+    expect(result.current.trash.filter((item) => item.kind === "card")).toHaveLength(before.length);
+    expect(result.current.people).toEqual(people);
+    expect(result.current.allTasks.find((task) => task.id === "t2")?.history).toEqual(allBefore.find((task) => task.id === "t2")?.history);
+    act(() => result.current.undo());
+    expect(result.current.tasks).toEqual(before);
+  });
+
   it("deleting a card moves all its revisions to trash without deleting collaborators and undo restores it", () => {
     const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
     const before = result.current.tasks.find((task) => task.id === "t2");
