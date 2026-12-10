@@ -1,3 +1,8 @@
+# Strict spreadsheet revision grouping
+- [x] Preserve complete document codes and separate companies, projects, disciplines and sequences.
+- [x] Keep uncoded rows independent unless identical titles carry distinct explicit revisions.
+- [x] Show every group and its revisions in the preview; test import and batch updates.
+
 # Revision fixes
 - [x] Recognize weekly GED documents in Kanban cards by the code in titles/folders, list every spreadsheet row in the import preview and keep rows without a SANDECH number.
 - [x] Retain weekly GED documents even when week and both dates are blank.

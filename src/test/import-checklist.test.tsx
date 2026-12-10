@@ -116,4 +116,29 @@ describe("Imported descriptions and checklists", () => {
     });
     expect(localStorage.getItem("planner-bi-v2")).toBeNull();
   });
+
+  it("keeps similar coded documents and uncoded repeated titles separate during batch saves", async () => {
+    const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
+    await waitFor(() => expect(saveCloudState).toHaveBeenCalled());
+    const original = result.current.tasks.find((task) => task.id === "t1");
+    if (!original) throw new Error("Missing task fixture");
+    const common = { ...original, title: "Mesmo título", history: undefined, plannerTaskId: undefined, clientCode: undefined, revision: "0" };
+    const items: Task[] = [
+      { ...common, id: "strict-12", sandechCode: "DE-BRK-22.140-542-0012_0" },
+      { ...common, id: "strict-14", sandechCode: "DE-BRK-22.140-542-0014_A", revision: "A" },
+      { ...common, id: "strict-md", sandechCode: "MD-BRK-22.140-542-0012_0" },
+      { ...common, id: "strict-plain-1", title: "Reunião independente", sandechCode: undefined },
+      { ...common, id: "strict-plain-2", title: "Reunião independente", sandechCode: undefined },
+    ];
+    act(() => result.current.upsertManyTasks(items));
+    expect(result.current.tasks.filter((task) => task.id.startsWith("strict-"))).toHaveLength(5);
+    act(() => result.current.upsertManyTasks([{ ...items[0], ...common, id: "ignored-new-id", sandechCode: "DE-BRK-22.140-542-0012_B", revision: "B" }]));
+    expect(result.current.tasks.filter((task) => task.id.startsWith("strict-"))).toHaveLength(5);
+    expect(result.current.tasks.find((task) => task.id === "strict-12")?.revision).toBe("B");
+    expect(result.current.tasks.find((task) => task.id === "strict-12")?.history?.map((h) => h.rev)).toEqual(["0"]);
+    act(() => result.current.upsertManyTasks([{ ...common, id: "ignored-older-id", sandechCode: "DE-BRK-22.140-542-0012_A", revision: "A", notes: "Older import" }]));
+    expect(result.current.tasks.find((task) => task.id === "strict-12")?.revision).toBe("B");
+    expect(result.current.tasks.find((task) => task.id === "strict-12")?.history?.find((h) => h.rev === "A")?.note).toBe("Older import");
+  });
+
 });

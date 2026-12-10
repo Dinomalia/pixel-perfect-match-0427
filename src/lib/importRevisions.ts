@@ -11,6 +11,7 @@ export interface ImportRowLike {
   gedeUrl: string;
   folderPath?: string | undefined;
   inferredProjectCode?: string | undefined;
+  inferredCompany?: string | undefined;
   status: string;
   priority: Priority;
   assigneeNames: string[];
@@ -25,84 +26,79 @@ export interface ImportRowLike {
   completedAt?: string | undefined;
 }
 
-const REV_SUFFIX_REGEX =
-  /(?:\s*[-–—_./]?\s*(?:\(\s*rev\.?\s*([A-Za-z0-9]{1,3})\s*\)|\[\s*rev\.?\s*([A-Za-z0-9]{1,3})\s*\]|\brev\.?\s*[-_.:]?\s*([A-Za-z0-9]{1,3})|_\s*([0-9]{1,2}|[A-Za-z])))\s*$/i;
+// Only explicit terminal revision markers may be removed; never trim sequence digits.
+const REV_SUFFIX_REGEX = /(?:_([0-9A-Z]{1,2})\b|\bREV\.?\s*([0-9A-Z]{1,2})\b)\s*$/i;
 
 export function extractRevisionFromText(text: string): { base: string; rev?: string } {
   const trimmed = text.trim();
-  if (!trimmed) return { base: "" };
   const match = trimmed.match(REV_SUFFIX_REGEX);
-  if (!match) return { base: trimmed };
-  const revToken = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").trim().toUpperCase();
-  const base = trimmed.slice(0, match.index).replace(/[\s\-–—_./]+$/, "").trim();
-  return { base: base || trimmed, ...(revToken ? { rev: revToken } : {}) };
+  if (!match || match.index === undefined) return { base: trimmed };
+  const rev = (match[1] ?? match[2] ?? "").toUpperCase();
+  const base = trimmed.slice(0, match.index).replace(/\s+[-–—]\s*$/, "").trim();
+  return { base, rev };
 }
 
 function normalizeTextKey(s: string): string {
-  return s
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+  return s.trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+function normalizeCodeKey(s: string): string {
+  return s.replace(/\s+/g, "").toUpperCase();
+}
+
+// Read a complete token, including every final sequence digit, not a title prefix.
+function technicalCodeInTitle(title: string): string | undefined {
+  return title.match(/(?:^|[^A-Z0-9])([A-Z][A-Z0-9]*(?:-[A-Z0-9.]+)*-\d{3,5}(?:_[0-9A-Z]{1,2}\b)?)(?=$|[^A-Z0-9_])/i)?.[1];
+}
+
+type DocumentIdentity = Pick<ImportRowLike, "inferredCompany" | "inferredProjectCode" | "sandechCode" | "clientCode" | "title">;
+
+function documentCode(row: DocumentIdentity): string | undefined {
+  const code = row.sandechCode?.trim() || row.clientCode?.trim() || technicalCodeInTitle(row.title);
+  return code ? normalizeCodeKey(extractRevisionFromText(code).base) : undefined;
+}
+
+function explicitRowRevision(row: Pick<ImportRowLike, "revision" | "sandechCode" | "clientCode" | "title">): string | undefined {
+  if (row.revision?.trim()) return row.revision.trim().replace(/^REV\.?\s*/i, "").toUpperCase();
+  for (const text of [row.sandechCode, row.clientCode, technicalCodeInTitle(row.title), row.title]) {
+    if (text) {
+      const revision = extractRevisionFromText(text).rev;
+      if (revision) return revision;
+    }
+  }
+  return undefined;
 }
 
 export function resolveRowRevision(row: Pick<ImportRowLike, "revision" | "sandechCode" | "clientCode" | "title">): string {
-  if (row.revision && row.revision.trim()) {
-    return row.revision.trim().replace(/^rev\.?\s*/i, "").toUpperCase();
-  }
-  if (row.sandechCode) {
-    const ext = extractRevisionFromText(row.sandechCode);
-    if (ext.rev) return ext.rev;
-  }
-  if (row.clientCode) {
-    const ext = extractRevisionFromText(row.clientCode);
-    if (ext.rev) return ext.rev;
-  }
-  const fromTitle = extractRevisionFromText(row.title);
-  return fromTitle.rev ?? "0";
+  return explicitRowRevision(row) ?? "0";
 }
 
-export function getDocumentBaseKey(
-  row: Pick<ImportRowLike, "inferredProjectCode" | "sandechCode" | "clientCode" | "title">,
-  fallbackProjectCode = "",
-): string {
-  const proj = (row.inferredProjectCode || fallbackProjectCode || "IMP").trim().toUpperCase();
-  if (row.sandechCode && row.sandechCode.trim()) {
-    const { base } = extractRevisionFromText(row.sandechCode);
-    return `${proj}::code::${normalizeTextKey(base)}`;
-  }
-  if (row.clientCode && row.clientCode.trim()) {
-    const { base } = extractRevisionFromText(row.clientCode);
-    return `${proj}::client::${normalizeTextKey(base)}`;
-  }
-  const { base } = extractRevisionFromText(row.title);
-  return `${proj}::title::${normalizeTextKey(base)}`;
+export function getDocumentBaseKey(row: DocumentIdentity, fallbackProjectCode = "", fallbackCompany = ""): string {
+  const company = normalizeCodeKey(row.inferredCompany || fallbackCompany);
+  const project = normalizeCodeKey(row.inferredProjectCode || fallbackProjectCode || "IMP");
+  const code = documentCode(row);
+  return JSON.stringify([company, project, code ? "code" : "title", code ?? normalizeTextKey(extractRevisionFromText(row.title).base)]);
 }
 
 export function isSameImportedDocument(
-  row: Pick<ImportRowLike, "plannerTaskId" | "inferredProjectCode" | "sandechCode" | "clientCode" | "title">,
-  task: { plannerTaskId?: string | undefined; projectCode: string; sandechCode?: string | undefined; clientCode?: string | undefined; title: string },
+  row: DocumentIdentity & Pick<ImportRowLike, "plannerTaskId" | "revision">,
+  task: { plannerTaskId?: string | undefined; projectCode: string; inferredCompany?: string | undefined; sandechCode?: string | undefined; clientCode?: string | undefined; title: string; revision?: string | undefined },
   fallbackProjectCode = "",
 ): boolean {
+  const existing = { ...task, inferredProjectCode: task.projectCode };
+  const incomingCode = documentCode(row);
+  const existingCode = documentCode(existing);
+  // Conflicting full codes always win over Planner IDs or identical display titles.
+  if (incomingCode && existingCode && incomingCode !== existingCode) return false;
+  const project = normalizeCodeKey(row.inferredProjectCode || fallbackProjectCode);
+  if (project !== normalizeCodeKey(task.projectCode)) return false;
+  if (row.inferredCompany && task.inferredCompany && normalizeCodeKey(row.inferredCompany) !== normalizeCodeKey(task.inferredCompany)) return false;
+  if (incomingCode || existingCode) return Boolean(incomingCode && existingCode && incomingCode === existingCode);
   if (row.plannerTaskId?.trim() && row.plannerTaskId.trim() === task.plannerTaskId?.trim()) return true;
-
-  if (row.sandechCode?.trim() && task.sandechCode?.trim()) {
-    const incomingCode = normalizeTextKey(extractRevisionFromText(row.sandechCode).base);
-    const existingCode = normalizeTextKey(extractRevisionFromText(task.sandechCode).base);
-    if (incomingCode === existingCode) return true;
-  }
-
-  const projectCode = (row.inferredProjectCode || fallbackProjectCode).trim().toUpperCase();
-  if (projectCode === task.projectCode.trim().toUpperCase() &&
-      normalizeTextKey(extractRevisionFromText(row.title).base) === normalizeTextKey(extractRevisionFromText(task.title).base)) return true;
-
-  return getDocumentBaseKey(row, fallbackProjectCode) === getDocumentBaseKey({
-    inferredProjectCode: task.projectCode,
-    sandechCode: task.sandechCode,
-    clientCode: task.clientCode,
-    title: task.title,
-  }, fallbackProjectCode);
+  const incomingRev = explicitRowRevision(row);
+  const existingRev = explicitRowRevision(task);
+  return Boolean(incomingRev && existingRev && incomingRev !== existingRev &&
+    normalizeTextKey(extractRevisionFromText(row.title).base) === normalizeTextKey(extractRevisionFromText(task.title).base));
 }
 
 /**
@@ -144,6 +140,7 @@ export function compareImportRevisionRows(a: ImportRowLike, b: ImportRowLike): n
 
 export interface GroupedImportDocument<T extends ImportRowLike = ImportRowLike> {
   baseKey: string;
+  baseCode: string;
   latest: T;
   latestRevision: string;
   olderRevisions: Array<{ row: T; rev: string }>;
@@ -152,6 +149,7 @@ export interface GroupedImportDocument<T extends ImportRowLike = ImportRowLike> 
 export function groupImportRowsByRevision<T extends ImportRowLike>(
   rows: T[],
   fallbackProjectCode = "",
+  fallbackCompany = "",
 ): {
   groups: GroupedImportDocument<T>[];
   uniqueCount: number;
@@ -159,7 +157,7 @@ export function groupImportRowsByRevision<T extends ImportRowLike>(
 } {
   const buckets = new Map<string, T[]>();
   for (const row of rows) {
-    const key = getDocumentBaseKey(row, fallbackProjectCode);
+    const key = getDocumentBaseKey(row, fallbackProjectCode, fallbackCompany);
     const list = buckets.get(key) ?? [];
     list.push(row);
     buckets.set(key, list);
@@ -169,8 +167,16 @@ export function groupImportRowsByRevision<T extends ImportRowLike>(
   let groupedRevisionsCount = 0;
 
   for (const [baseKey, list] of buckets.entries()) {
+    const explicitRevisions = list.map(explicitRowRevision);
+    // Uncoded rows only form a stack when every row explicitly names a distinct revision.
+    if (!documentCode(list[0] ?? { title: "" }) &&
+        (explicitRevisions.some((rev) => !rev) || new Set(explicitRevisions).size !== list.length)) {
+      for (const row of list) groups.push({ baseKey: `${baseKey}::${row.rowKey}`, baseCode: extractRevisionFromText(row.title).base, latest: row, latestRevision: resolveRowRevision(row), olderRevisions: [] });
+      continue;
+    }
     const sorted = [...list].sort(compareImportRevisionRows);
-    const latest = sorted[sorted.length - 1]!;
+    const latest = sorted.at(-1);
+    if (!latest) continue;
     const older = sorted.slice(0, -1).map((row) => ({
       row,
       rev: resolveRowRevision(row),
@@ -178,6 +184,7 @@ export function groupImportRowsByRevision<T extends ImportRowLike>(
     groupedRevisionsCount += older.length;
     groups.push({
       baseKey,
+      baseCode: documentCode(latest) ?? extractRevisionFromText(latest.title).base,
       latest,
       latestRevision: resolveRowRevision(latest),
       olderRevisions: older,

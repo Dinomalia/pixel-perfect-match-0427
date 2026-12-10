@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 import { loadCloudState, saveCloudState, saveCloudStateKeepalive, type ActiveTimerState, type CloudPlannerPayload } from "./cloudStorage";
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 import type { MentionNotification, TaskComment } from "./taskChat";
-import { isSameImportedDocument } from "./importRevisions";
+import { compareRevisions, isSameImportedDocument } from "./importRevisions";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -380,6 +380,30 @@ export function updateRevision(t: Task, edited: Task): Task {
   }
   if (!t.history?.some((h) => h.rev === rev)) return t;
   return { ...t, history: t.history.map((h) => h.rev === rev ? { ...snapshotOf(edited, h.archivedAt), rev } : h) };
+}
+
+// Import canonical revisions without allowing an older spreadsheet to replace the latest.
+function mergeImportedRevisions(existing: Task, incoming: Task): Task {
+  const { activeRevisionId: _active, isLatestCompleted: _latest, ...canonical } = incoming;
+  let result = existing;
+  for (const snapshot of canonical.history ?? []) {
+    if (snapshot.rev === revOf(result)) continue;
+    const prior = result.history?.find((h) => h.rev === snapshot.rev);
+    if (prior === snapshot) continue;
+    if (prior) {
+      result = updateRevision(result, applySnapshot(result, snapshot));
+    } else {
+      result = { ...result, history: [...(result.history ?? []), snapshot] };
+    }
+  }
+  const revision = revOf(canonical);
+  if (revision === revOf(result) || result.history?.some((h) => h.rev === revision)) {
+    return updateRevision(result, { ...canonical, id: result.id });
+  }
+  if (compareRevisions(revision, revOf(result)) > 0) {
+    return { ...canonical, id: result.id, history: [...(result.history ?? []), snapshotOf(result, new Date().toISOString())], deletedAt: result.deletedAt };
+  }
+  return { ...result, history: [...(result.history ?? []), snapshotOf(canonical, new Date().toISOString())] };
 }
 
 export const nextRev = (r: string) => {
@@ -1170,10 +1194,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const next = [...ts];
       for (const item of incoming) {
         const idx = next.findIndex((x) =>
-          !x.deletedAt && (x.id === item.id || isSameImportedDocument(item, x, item.projectCode)),
+          !x.deletedAt && (x.id === item.id || isSameImportedDocument(
+            { ...item, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === item.projectCode)?.companyId)?.name },
+            { ...x, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === x.projectCode)?.companyId)?.name },
+            item.projectCode,
+          )),
         );
         const existing = next[idx];
-        if (existing) next[idx] = updateRevision(existing, { ...existing, ...item, id: existing.id });
+        if (existing) next[idx] = mergeImportedRevisions(existing, { ...existing, ...item, id: existing.id });
         else next.push(item);
       }
       return next;

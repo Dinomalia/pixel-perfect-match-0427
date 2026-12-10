@@ -146,9 +146,7 @@ function parseLabels(raw: string): { docType?: string | undefined; stageName?: s
 }
 
 function extractNotesFields(notes: string) {
-  const sandechMatch =
-    notes.match(/C[óo]digo\s+Sandech\s*:\s*([^\n\r]+)/i) ??
-    notes.match(/\b([A-Z]{2,6}-[A-Z0-9]{2,}(?:-[A-Z0-9]+){1,})\b/);
+  const sandechMatch = notes.match(/C[óo]digo\s+Sandech\s*:\s*([^\n\r]+)/i);
   const clientMatch = notes.match(/C[óo]digo\s+Cliente\s*:\s*([^\n\r]+)/i);
   const gedMatch =
     notes.match(/Link\s+do\s+GED\s*:\s*(https?:\/\/[^\s\n\r]+)/i) ??
@@ -236,11 +234,20 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     () => (selectedParent ? projectPhases.filter((ph) => ph.parentProjectId === selectedParent.id) : []),
     [projectPhases, selectedParent],
   );
-  const selectedRows = useMemo(() => rows.filter((r) => r.selected), [rows]);
-  const previewGrouping = useMemo(
-    () => groupImportRowsByRevision(selectedRows, targetProjectCode),
-    [selectedRows, targetProjectCode],
-  );
+  const companyForProject = (projectCode: string) => {
+    const project = parentProjects.find((p) => p.code.toUpperCase() === projectCode.toUpperCase());
+    return companies.find((c) => c.id === project?.companyId)?.name ?? "";
+  };
+  const withImportScope = (row: ParsedRow): ParsedRow => {
+    const projectCode = (autoFromCategory ? row.inferredProjectCode : undefined) || targetProjectCode || "IMP";
+    const company = (autoFromCategory ? row.inferredCompany : undefined) || companyForProject(projectCode) || companies.find((c) => c.id === targetCompanyId)?.name || "";
+    return { ...row, inferredProjectCode: projectCode, inferredCompany: company };
+  };
+  const findExisting = (row: ParsedRow) => tasks.find((task) => isSameImportedDocument(
+    withImportScope(row), { ...task, inferredCompany: companyForProject(task.projectCode) }, targetProjectCode,
+  ));
+  const selectedRows = rows.filter((r) => r.selected).map(withImportScope);
+  const previewGrouping = groupImportRowsByRevision(selectedRows, targetProjectCode);
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
@@ -348,9 +355,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const isDuplicate = tasks.some((t) => isSameImportedDocument({
           title: titleRaw,
           inferredProjectCode,
+          inferredCompany: empresaRaw || companyForProject(inferredProjectCode || targetProjectCode),
           sandechCode,
           clientCode,
-        }, t, inferredProjectCode || targetProjectCode));
+        }, { ...t, inferredCompany: companyForProject(t.projectCode) }, inferredProjectCode || targetProjectCode));
 
         parsed.push({
           rowKey: `kanban-${r}-${titleRaw}`,
@@ -401,6 +409,8 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
       const cleanTitle = (bracketMatch?.[2] ?? titleRaw).trim();
 
       const extracted = extractNotesFields(notesRaw);
+      extracted.sandechCode = get(cells, "Código SANDECH", "Codigo SANDECH") || extracted.sandechCode;
+      extracted.clientCode = get(cells, "Código Cliente", "Codigo Cliente") || extracted.clientCode;
       const catInfo = parseCategory(categoryRaw);
 
       let mappedStatus = "Elaboração";
@@ -422,9 +432,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         plannerTaskId,
         title: cleanTitle,
         inferredProjectCode: catInfo.projectCode,
+        inferredCompany: catInfo.company || companyForProject(catInfo.projectCode || targetProjectCode),
         sandechCode: extracted.sandechCode,
         clientCode: extracted.clientCode,
-      }, t, catInfo.projectCode || targetProjectCode));
+      }, { ...t, inferredCompany: companyForProject(t.projectCode) }, catInfo.projectCode || targetProjectCode));
 
       parsed.push({
         rowKey: `${r}-${plannerTaskId ?? cleanTitle}`,
@@ -457,7 +468,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
   };
 
   const handleImport = () => {
-    const selected = rows.filter((r) => r.selected);
+    const selected = selectedRows;
     if (selected.length === 0) {
       toast.error("Selecione ao menos uma tarefa");
       return;
@@ -489,8 +500,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
 
     for (const group of groups) {
       const r = group.latest;
-      const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
-      const existing = tasks.find((t) => isSameImportedDocument(r, t, resolvedProj));
+      const existing = findExisting(r);
       if (existing && !updateDuplicates) {
         skippedDup++;
         continue;
@@ -511,8 +521,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const pCode = r.inferredProjectCode.toUpperCase();
         const existingParent = parentProjects.find(
           (pp) =>
-            pp.code.toUpperCase() === pCode ||
-            (r.inferredProjectName && norm(pp.name) === norm(r.inferredProjectName)),
+            pp.code.toUpperCase() === pCode && pp.companyId === cid,
         );
         if (existingParent) {
           projectCode = existingParent.code;
@@ -690,6 +699,21 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
             </div>
           )}
 
+          {previewGrouping.groups.length > 0 && (
+            <section aria-label="Grupos de revisões" className="min-w-0 space-y-2">
+              <h3 className="text-sm font-semibold">Código Base → Revisões que serão unidas</h3>
+              <ul className="max-h-48 divide-y divide-border overflow-auto rounded-md border border-border text-xs">
+                {previewGrouping.groups.map((group) => (
+                  <li key={group.baseKey} className="space-y-1 px-3 py-2">
+                    <span className="block text-muted-foreground">{group.latest.inferredCompany} · {group.latest.inferredProjectCode}</span>
+                    <span className="break-words font-mono">{group.baseCode} → [{[...group.olderRevisions.map((r) => r.rev), group.latestRevision].join(", ")}]</span>
+                    {group.olderRevisions.length === 0 && <span className="ml-2 text-muted-foreground">Card independente</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {rows.length > 0 && (
             <div className="min-w-0 max-w-full max-h-72 overflow-auto rounded-lg border border-border">
               <table className="w-full text-left text-xs">
@@ -761,7 +785,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
                         </ul>
                       </td>
                       <td className="p-2">
-                        {r.isDuplicate ? (
+                        {findExisting(r) ? (
                           <span className="inline-flex items-center gap-1 text-amber-600"><AlertCircle className="h-3 w-3" />Será atualizado</span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-3 w-3" />Nova</span>

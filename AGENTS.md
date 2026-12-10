@@ -12,7 +12,8 @@
 - Keep stored document revisions canonical and project the selected revision through a separate active-ID map; selection must never rewrite revision payloads.
 - Route all revision edits through the task provider's revision-aware update helpers so historical edits cannot overwrite the latest version.
 - Share description/checklist spreadsheet mapping across import formats; persist Task.notes and checklist items with `done` in planner_state.data so no separate task-column mapping drops them.
-- Use the same document identity matcher for import previews and batch updates, preferring Planner IDs and revision-independent document codes; this keeps reimports attached to existing cards.
+- Use the same strict document identity matcher for import previews and batch updates: company + project + complete revision-independent code; conflicting codes must never fall back to Planner IDs or titles, preventing unrelated documents from merging.
+- Group uncoded import rows only by identical normalized titles with distinct explicit revisions; preview every group before saving so independent cards remain separate.
 - Split exported project labels only at spaced delimiters and recover embedded checklist blocks through the shared field mapper; this preserves project codes and keeps checklist text out of descriptions.
 - Checklist editing in the document form uses draft updates until Save, preventing independent saves from being overwritten by stale form data.
 
@@ -23,3 +24,5 @@
 
 - Keep planner records and timers in memory, persist records only to Cloud, and revalidate tab-scoped credentials on reload; this prevents shared-browser cache bypass after sign-out.
 - Neutralize formula-leading text before CSV quoting in CRONOS exports; CSV quoting alone does not stop spreadsheet formula execution.
+
+- Batch imports merge canonical revisions through the provider: promote only newer explicit revisions, archive unknown older ones and update known versions with revision-aware helpers, preserving the latest payload.
