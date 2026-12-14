@@ -1,10 +1,12 @@
-import { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Layers, PauseCircle, Play, Plus, RotateCcw, ShieldAlert, Square, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Layers, PauseCircle, Pencil, Play, Plus, RotateCcw, ShieldAlert, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { STATUS_STYLE, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
+import { STATUS_STYLE, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isTaskHold, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
+import { useHorizontalAutoScroll } from "@/lib/useHorizontalAutoScroll";
 import { CardChecklist } from "./Checklist";
 import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
@@ -19,11 +21,16 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
   const { filtered, people, companyOf, moveTask, upsertTask, projects, stages, subtagColors, swapRevision, deleteRevision, toggleQualityRework, toggleCompleteTask, activeTimer, startTimer, stopTimer } = useTasks();
   const isCardDone = (t: Task) => t.isLatestCompleted ?? Boolean(t.completedAt);
   const visibleTasks = showCompleted ? filtered : filtered.filter((t) => !isCardDone(t));
-  const sortActiveFirst = (list: Task[]) => [...list].sort((a, b) => Number(isCardDone(a)) - Number(isCardDone(b)));
+  const sortActiveFirst = (list: Task[]) =>
+    [...list].sort((a, b) => Number(isCardDone(a)) - Number(isCardDone(b)) || Number(isTaskHold(a)) - Number(isTaskHold(b)));
   const [over, setOver] = useState<string | null>(null);
   const [revTask, setRevTask] = useState<Task | null>(null);
   const [viewTask, setViewTask] = useState<Task | null>(null);
   const [collapsedRevs, setCollapsedRevs] = useState<Record<string, boolean>>({});
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [editingTitleVal, setEditingTitleVal] = useState("");
+  const kanbanRef = useRef<HTMLDivElement>(null);
+  const { updateFromClientX, stopAutoScroll } = useHorizontalAutoScroll(kanbanRef);
 
   const stageNamesSet = new Set(stages.map((s) => s.name));
   const colStatus = (t: Task) => t.primaryStatus ?? t.status;
@@ -65,7 +72,13 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
   };
 
   return (
-    <div className="kanban-scroll flex h-[calc(100vh-240px)] min-h-[480px] gap-4 overflow-x-auto overflow-y-hidden pb-2">
+    <div
+      ref={kanbanRef}
+      onDragOver={(e) => updateFromClientX(e.clientX)}
+      onDrop={() => stopAutoScroll()}
+      onDragEnd={() => stopAutoScroll()}
+      className="kanban-scroll flex h-[calc(100vh-240px)] min-h-[480px] gap-4 overflow-x-auto overflow-y-hidden pb-2"
+    >
       {cols.map((c) => (
         <section key={c.key}
           onDragOver={(e) => { e.preventDefault(); setOver(c.key); }}
@@ -111,7 +124,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                      style={{ top: index * 40, zIndex: index + 1 }}
                      className={cn("absolute left-0 right-0 flex h-10 w-full items-start justify-start overflow-hidden rounded-t-lg rounded-b-none border border-border border-l-4 bg-card px-3 pt-2.5 pb-0 text-left shadow-card hover:bg-accent", getStatusStyle(layer.status, stages).border, layer.completedAt && "opacity-70 bg-muted/40")}>
                      <div className="flex h-5 w-full items-center justify-between gap-1">
-                       <p className="min-w-0 truncate text-[11px] font-medium uppercase text-muted-foreground" title={`${companyOf(layer.projectCode ?? t.projectCode)?.name} • ${layer.projectCode ?? t.projectCode}`}>{companyOf(layer.projectCode ?? t.projectCode)?.name} • {layer.projectCode ?? t.projectCode}</p>
+                       <p className="min-w-0 truncate text-[11px] font-medium uppercase text-muted-foreground" title={formatCompanyProject(companyOf(layer.projectCode ?? t.projectCode)?.name, layer.projectCode ?? t.projectCode)}>{formatCompanyProject(companyOf(layer.projectCode ?? t.projectCode)?.name, layer.projectCode ?? t.projectCode)}</p>
                       <div className="flex items-center gap-1">
                          <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">Rev. {layer.rev}</span>
                          <DocTypeBadge type={layer.docType ?? t.docType} />
@@ -148,7 +161,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{companyOf(t.projectCode)?.name} • {t.projectCode}</p>
+                  <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{formatCompanyProject(companyOf(t.projectCode)?.name, t.projectCode)}</p>
                   <div className="flex items-center gap-1">
                     {t.completedAt && <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Concluído</span>}
                     <span className="inline-flex items-center gap-0.5 rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">
@@ -174,7 +187,64 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                 {t.sandechCode && (
                   <p className="truncate font-mono text-[10px] font-medium text-muted-foreground">{t.sandechCode}</p>
                 )}
-                <h3 className="text-sm font-semibold leading-snug">{t.title}</h3>
+                {editingTitleId === t.id ? (
+                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <Input
+                      value={editingTitleVal}
+                      autoFocus
+                      maxLength={150}
+                      className="h-7 text-sm font-semibold"
+                      onChange={(e) => setEditingTitleVal(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const v = editingTitleVal.trim();
+                          if (v) upsertTask({ ...t, title: v });
+                          setEditingTitleId(null);
+                        } else if (e.key === "Escape") {
+                          setEditingTitleId(null);
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-emerald-600"
+                      onClick={() => {
+                        const v = editingTitleVal.trim();
+                        if (v) upsertTask({ ...t, title: v });
+                        setEditingTitleId(null);
+                      }}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div
+                    className="group/title flex items-start justify-between gap-1"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setEditingTitleId(t.id);
+                      setEditingTitleVal(t.title);
+                    }}
+                  >
+                    <h3 className="text-sm font-semibold leading-snug">{t.title}</h3>
+                    <button
+                      type="button"
+                      title="Editar título"
+                      aria-label="Editar título"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingTitleId(t.id);
+                        setEditingTitleVal(t.title);
+                      }}
+                      className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition hover:bg-accent hover:text-foreground group-hover/title:opacity-100"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
                 {t.activeRevisionId && t.latestRevision && t.activeRevisionId !== t.latestRevision && (
                   <p className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                     Rev. {t.activeRevisionId} — {t.assignees.map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", ") || "Sem responsável"}
@@ -203,7 +273,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                     <StatusSelect task={t} />
                     <RevisionSelect task={t} />
                   </div>
-                  <PriorityBadge priority={t.priority} />
+                  <PriorityBadge priority={t.priority} task={t} />
                 </div>
                 <CardChecklist task={t} />
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">

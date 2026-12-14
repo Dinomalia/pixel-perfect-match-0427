@@ -10,7 +10,9 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, personById, revOf, STATUS_STYLE, useTasks, type Task, type TimeLog } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, fmtDate, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, isTaskHold, personById, revOf, STATUS_STYLE, useTasks, type Task, type TimeLog } from "@/lib/tasks";
+import { useHorizontalAutoScroll } from "@/lib/useHorizontalAutoScroll";
+import { ChecklistEditor, CardChecklist } from "./Checklist";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
 import { usePlannedEmissions, type PlannedEmission } from "@/lib/plannedEmissions";
 import { formatRelativeTime, useMentionNotifications } from "@/lib/taskChat";
@@ -74,7 +76,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, updateChecklist, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, upsertTask, updateChecklist, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -100,7 +102,21 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [logNotes, setLogNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "quality" | "rework" | "critical" | "soon">("all");
-  const [sortMode, setSortMode] = useState<"manual" | "date" | "priority" | "status">("manual");
+  const [sortMode, setSortMode] = useState<"manual" | "auto" | "priority" | "status">(() => {
+    if (typeof window === "undefined") return "manual";
+    try {
+      const saved = localStorage.getItem(`projecthub-home-sort-${me}`);
+      if (saved === "auto" || saved === "manual" || saved === "priority" || saved === "status") return saved;
+      if (saved === "date") return "auto";
+    } catch {}
+    return "manual";
+  });
+  const setAndSaveSortMode = (next: "manual" | "auto" | "priority" | "status") => {
+    setSortMode(next);
+    try { localStorage.setItem(`projecthub-home-sort-${me}`, next); } catch {}
+  };
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [editingTitleVal, setEditingTitleVal] = useState("");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
   const [editHours, setEditHours] = useState("");
@@ -112,6 +128,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const [cellDate, setCellDate] = useState("");
   const [nowTime, setNowTime] = useState(() => new Date());
   const carouselRef = useRef<HTMLDivElement>(null);
+  const { updateFromClientX, stopAutoScroll } = useHorizontalAutoScroll(carouselRef);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTime(new Date()), 1000);
@@ -195,6 +212,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const queue = useMemo(() => {
     const stageOrder = new Map(stages.map((s, idx) => [s.name, s.orderIndex ?? idx]));
     return [...visibleDocs].sort((a, b) => {
+      // Cards em Hold SEMPRE vão para o final da fila (em qualquer modo)
+      const byHold = Number(isTaskHold(a)) - Number(isTaskHold(b));
+      if (byHold !== 0) return byHold;
+
       if (sortMode === "manual") {
         const oa = a.personalOrder ?? Number.MAX_SAFE_INTEGER;
         const ob = b.personalOrder ?? Number.MAX_SAFE_INTEGER;
@@ -207,11 +228,14 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         const sb = stageOrder.get(b.status) ?? 999;
         if (sa !== sb) return sa - sb;
       }
+      // Organização Automática (e desempate): Prazo (sem prazo ao final dos ativos) -> Prioridade -> Código/Título
       const da = a.dueDate || "9999-12-31";
       const db = b.dueDate || "9999-12-31";
       const byDate = da.localeCompare(db);
       if (byDate !== 0) return byDate;
-      return PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
+      const byPrio = PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority);
+      if (byPrio !== 0) return byPrio;
+      return (a.sandechCode || a.title).localeCompare(b.sandechCode || b.title);
     });
   }, [visibleDocs, sortMode, stages]);
 
@@ -221,11 +245,12 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     const target = idx + dir;
     if (idx < 0 || target < 0 || target >= ids.length) return;
     [ids[idx], ids[target]] = [ids[target]!, ids[idx]!];
-    setSortMode("manual");
+    setAndSaveSortMode("manual");
     reorderPersonalTasks(ids);
   };
 
   const handleDropCard = (targetTaskId: string) => {
+    stopAutoScroll();
     if (!draggedTaskId || draggedTaskId === targetTaskId) {
       setDraggedTaskId(null);
       setDragOverTaskId(null);
@@ -237,7 +262,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     if (fromIdx >= 0 && toIdx >= 0) {
       const [moved] = ids.splice(fromIdx, 1);
       if (moved) ids.splice(toIdx, 0, moved);
-      setSortMode("manual");
+      setAndSaveSortMode("manual");
       reorderPersonalTasks(ids);
     }
     setDraggedTaskId(null);
@@ -640,15 +665,24 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={sortMode} onValueChange={(v) => setSortMode(v as typeof sortMode)}>
-              <SelectTrigger className="h-7 w-[210px] text-xs" aria-label="Organizar automaticamente">
-                <SelectValue placeholder="Organizar automaticamente" />
+            <Button
+              type="button"
+              size="sm"
+              variant={sortMode === "auto" ? "default" : "outline"}
+              className="h-7 text-xs"
+              onClick={() => setAndSaveSortMode(sortMode === "auto" ? "manual" : "auto")}
+            >
+              {sortMode === "auto" ? "Organização Automática: Ativa" : "Organizar automaticamente"}
+            </Button>
+            <Select value={sortMode} onValueChange={(v) => setAndSaveSortMode(v as typeof sortMode)}>
+              <SelectTrigger className="h-7 w-[195px] text-xs" aria-label="Modo de ordenação">
+                <SelectValue placeholder="Modo de ordenação" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="manual">Ordem manual (personalizada)</SelectItem>
-                <SelectItem value="date">Organizar: Prazo mais próximo</SelectItem>
-                <SelectItem value="priority">Organizar: Maior prioridade</SelectItem>
-                <SelectItem value="status">Organizar: Etapa / Status</SelectItem>
+                <SelectItem value="auto">Automática (Prazo + Prioridade)</SelectItem>
+                <SelectItem value="priority">Maior prioridade</SelectItem>
+                <SelectItem value="status">Etapa / Status</SelectItem>
               </SelectContent>
             </Select>
             <div className="flex items-center gap-1">
@@ -678,7 +712,17 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
         {queue.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-card">Tudo em dia!</div>
         ) : (
-          <div ref={carouselRef} className="kanban-scroll flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
+          <div
+            ref={carouselRef}
+            onDragOver={(e) => {
+              if (!draggedTaskId) return;
+              e.preventDefault();
+              updateFromClientX(e.clientX);
+            }}
+            onDrop={() => stopAutoScroll()}
+            onDragEnd={() => stopAutoScroll()}
+            className={cn("kanban-scroll flex gap-4 overflow-x-auto pb-3", !draggedTaskId && "snap-x snap-mandatory")}
+          >
             {queue.map((t, idx) => {
               const st = getStatusStyle(t.status, stages);
               const stageColor = getStageColor(t.status, stages);
@@ -696,7 +740,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     e.dataTransfer.setData("text/plain", t.id);
                   }}
                   onDragOver={(e) => {
-                    if (!draggedTaskId || draggedTaskId === t.id) return;
+                    if (!draggedTaskId) return;
+                    updateFromClientX(e.clientX);
+                    if (draggedTaskId === t.id) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
                     if (dragOverTaskId !== t.id) setDragOverTaskId(t.id);
@@ -709,6 +755,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     handleDropCard(t.id);
                   }}
                   onDragEnd={() => {
+                    stopAutoScroll();
                     setDraggedTaskId(null);
                     setDragOverTaskId(null);
                   }}
@@ -744,7 +791,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         </span>
                       )}
                       <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {companyOf(t.projectCode)?.name} • {t.projectCode}{phase ? ` • ${phase.name}` : ""}
+                        {formatCompanyProject(companyOf(t.projectCode)?.name, t.projectCode)}{phase ? ` • ${phase.name}` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -780,7 +827,64 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                     </div>
                   </div>
                   {t.sandechCode && <p className="truncate font-mono text-[11px] font-medium text-muted-foreground">{t.sandechCode}</p>}
-                  <h4 className="text-sm font-semibold leading-snug">{t.title}</h4>
+                  {editingTitleId === t.id ? (
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <Input
+                        value={editingTitleVal}
+                        autoFocus
+                        maxLength={150}
+                        className="h-7 text-sm font-semibold"
+                        onChange={(e) => setEditingTitleVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const v = editingTitleVal.trim();
+                            if (v) upsertTask({ ...t, title: v });
+                            setEditingTitleId(null);
+                          } else if (e.key === "Escape") {
+                            setEditingTitleId(null);
+                          }
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-emerald-600"
+                        onClick={() => {
+                          const v = editingTitleVal.trim();
+                          if (v) upsertTask({ ...t, title: v });
+                          setEditingTitleId(null);
+                        }}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div
+                      className="group/title flex items-start justify-between gap-1"
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingTitleId(t.id);
+                        setEditingTitleVal(t.title);
+                      }}
+                    >
+                      <h4 className="text-sm font-semibold leading-snug">{t.title}</h4>
+                      <button
+                        type="button"
+                        title="Editar título"
+                        aria-label="Editar título"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingTitleId(t.id);
+                          setEditingTitleVal(t.title);
+                        }}
+                        className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition hover:bg-accent hover:text-foreground group-hover/title:opacity-100"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
                   {(t.subtags?.length ?? 0) > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {t.subtags!.map((tag) => {
@@ -799,27 +903,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                     <StatusSelect task={t} />
-                    <PriorityBadge priority={t.priority} />
+                    <PriorityBadge priority={t.priority} task={t} />
                   </div>
-                  {(t.checklist?.length ?? 0) > 0 && (
-                    <div className="max-h-20 space-y-1 overflow-y-auto rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 pr-1.5 text-[11px]" onClick={(e) => e.stopPropagation()}>
-                      {t.checklist!.map((item) => (
-                        <label key={item.id} className="flex cursor-pointer items-center gap-1.5 leading-tight">
-                          <input
-                            type="checkbox"
-                            checked={item.done}
-                            onChange={() =>
-                              updateChecklist(t.id, (cur) => ({
-                                checklist: (cur.checklist ?? []).map((c) => (c.id === item.id ? { ...c, done: !c.done } : c)),
-                              }))
-                            }
-                            className="h-3 w-3 shrink-0 accent-primary"
-                          />
-                          <span className={cn("truncate", item.done && "text-muted-foreground line-through")}>{item.text}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
+                  <CardChecklist task={t} />
                   <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <DueDate task={t} />

@@ -20,6 +20,7 @@ export function personalDeliveries(tasks: Task[], personId: string, today: Date,
 }
 
 export function deliveryAlert(task: Task, today: Date) {
+  if (!task.dueDate || !isValid(parseISO(task.dueDate))) return Boolean(task.qualityRework);
   const remaining = differenceInCalendarDays(parseISO(task.dueDate), startOfDay(today));
   return Boolean(task.qualityRework) || (remaining >= 0 && remaining < 7);
 }
@@ -27,7 +28,8 @@ export const GANTT_DEFAULT_DAYS = 14;
 export const STATUS_PROGRESS: Record<string, number> = { "Elaboração": 25, "Verificação": 40, Qualidade: 60, Retrabalho: 45, "Em Aprovação": 85, Aprovado: 100 };
 
 export function ganttStart(task: Task) {
-  return addDays(parseISO(task.dueDate), -(GANTT_DEFAULT_DAYS - 1));
+  const base = task.dueDate && isValid(parseISO(task.dueDate)) ? parseISO(task.dueDate) : startOfDay(new Date());
+  return addDays(base, -(GANTT_DEFAULT_DAYS - 1));
 }
 
 export function taskProgress(task: Task) {

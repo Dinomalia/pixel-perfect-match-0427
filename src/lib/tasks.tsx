@@ -1304,6 +1304,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }));
     },
     reorderPersonalTasks: (orderedIds) => {
+      lastLocalEditAt.current = Date.now();
+      pendingSave.current = true;
       pushActionUndo("Reordenar cards", allTasks);
       const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
       setTasks((ts) => ts.map((t) => (orderMap.has(t.id) ? { ...t, personalOrder: orderMap.get(t.id) } : t)));
@@ -1554,10 +1556,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setMentionNotifications((prev) => prev.map((n) => (n.recipient_id === recipientId ? { ...n, is_read: true } : n)));
     },
     addTimeLog: (log) => {
+      lastLocalEditAt.current = Date.now();
+      pendingSave.current = true;
       const refTask = allTasks.find((t) => t.id === log.taskId);
       const roundedHours = Math.round(log.hours * 100) / 100;
+      const nowD = new Date();
+      const localDate = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, "0")}-${String(nowD.getDate()).padStart(2, "0")}`;
       const created: TimeLog = {
         ...log,
+        taskId: log.taskId.trim(),
+        personId: log.personId?.trim() || undefined,
+        workDate: (log.workDate || localDate).slice(0, 10),
         hours: roundedHours,
         taskTitle: log.taskTitle ?? refTask?.title,
         projectCode: log.projectCode ?? refTask?.projectCode,
@@ -1567,8 +1576,16 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTimeLogs((ls) => [created, ...ls]);
       return created;
     },
-    updateTimeLog: (id, patch) => setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch, ...(patch.hours !== undefined ? { hours: Math.round(patch.hours * 100) / 100 } : {}) } : l))),
-    deleteTimeLog: (id) => setTimeLogs((ls) => ls.filter((l) => l.id !== id)),
+    updateTimeLog: (id, patch) => {
+      lastLocalEditAt.current = Date.now();
+      pendingSave.current = true;
+      setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch, ...(patch.hours !== undefined ? { hours: Math.round(patch.hours * 100) / 100 } : {}) } : l)));
+    },
+    deleteTimeLog: (id) => {
+      lastLocalEditAt.current = Date.now();
+      pendingSave.current = true;
+      setTimeLogs((ls) => ls.filter((l) => l.id !== id));
+    },
     activeTimer,
     startTimer: (taskId) => {
       const actor = currentActorId();
@@ -1675,3 +1692,31 @@ export const daysUntil = (d: string) => {
   return Math.round((target.getTime() - t.getTime()) / 86400000);
 };
 export const isOverdue = (t: { dueDate: string; status: Status; completedAt?: string | undefined }) => !t.completedAt && t.status !== "Aprovado" && daysUntil(t.dueDate) < 0;
+
+export const isTaskHold = (t: { status: Status; subtags?: string[] | undefined }) =>
+  t.status.trim().toLowerCase() === "hold" ||
+  (t.subtags ?? []).some((s) => s.trim().toUpperCase() === "HOLD");
+
+export function formatProjectLine(code?: string | null, name?: string | null): string {
+  const c = (code ?? "").trim();
+  const n = (name ?? "").trim();
+  if (!c && !n) return "";
+  if (!n) return c;
+  if (!c) return n;
+  const cl = c.toLowerCase();
+  const nl = n.toLowerCase();
+  if (cl === nl || nl.startsWith(cl) || nl.includes(cl)) return n;
+  if (cl.includes(nl)) return c;
+  return `${c} · ${n}`;
+}
+
+export function formatCompanyProject(company?: string | null, code?: string | null, name?: string | null): string {
+  const proj = formatProjectLine(code, name) || (code ?? "").trim();
+  const comp = (company ?? "").trim();
+  if (!comp) return proj;
+  const cl = comp.toLowerCase();
+  const pl = proj.toLowerCase();
+  if (!proj) return comp;
+  if (/^pr-/i.test(comp) || cl === pl || pl.startsWith(cl) || pl.includes(cl)) return proj;
+  return `${comp} • ${proj}`;
+}

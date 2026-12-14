@@ -89,9 +89,29 @@ function parsePriority(raw: string): Priority {
   return "Média";
 }
 
+const PROJECT_PREFIX_COMPANY: Record<string, string> = {
+  "PR-BRK-": "BRASKEM",
+  "PR-PRI-": "PRIO",
+  "PR-CBE-": "COMBIO",
+  "PR-ORG-": "ORIGEM",
+  "PR-MOD-": "MODEC",
+};
+
+function companyFromProjectPrefix(value: string): string | undefined {
+  const upper = value.trim().toUpperCase();
+  for (const [prefix, company] of Object.entries(PROJECT_PREFIX_COMPANY)) {
+    if (upper.startsWith(prefix)) return company;
+  }
+  return undefined;
+}
+
 function parseCategory(cat: string): { company?: string; projectCode?: string; projectName?: string } {
   const clean = cat.trim();
   if (!clean) return {};
+  const prefixCompany = companyFromProjectPrefix(clean);
+  if (prefixCompany) {
+    return { company: prefixCompany, projectCode: clean.toUpperCase(), projectName: clean };
+  }
   // Formato "EMPRESA - CODIGO Nome" (ou "EMPRESA · CODIGO Nome") onde EMPRESA não tem dígitos
   const mCompany = clean.match(/^([A-Za-zÀ-ÿ_]{2,})\s*[-·]\s*([A-Za-z0-9_.-]+)(?:\s+(.+))?$/);
   if (mCompany) {
@@ -389,7 +409,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           gedeUrl,
           folderPath,
           categoryRaw: `${empresaRaw}${projetoRaw ? ` · ${projetoRaw}` : ""}`,
-          inferredCompany: empresaRaw ? empresaRaw.toUpperCase() : undefined,
+          inferredCompany: companyFromProjectPrefix(empresaRaw) ?? (empresaRaw ? empresaRaw.toUpperCase() : undefined),
           inferredProjectCode,
           inferredProjectName,
           status: mappedStatus,

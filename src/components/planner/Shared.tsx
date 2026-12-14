@@ -1,12 +1,15 @@
-import { AlertTriangle, CalendarDays, ChevronDown, ExternalLink, FolderOpen, UserPlus } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, CalendarDays, ChevronDown, ExternalLink, FolderOpen, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { PRIORITY_STYLE, STATUS_STYLE, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
+import { PRIORITIES, PRIORITY_STYLE, STATUS_STYLE, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
 
 export function StatusBadge({ status }: { status: Status }) {
   const { stages } = useTasks();
@@ -20,8 +23,36 @@ export function StatusBadge({ status }: { status: Status }) {
   );
 }
 
-export function PriorityBadge({ priority }: { priority: Priority }) {
-  return <Badge variant="outline" className={cn("font-medium", PRIORITY_STYLE[priority])}>{priority}</Badge>;
+export function PriorityBadge({ priority, task }: { priority: Priority; task?: Task }) {
+  const { upsertTask } = useTasks();
+  if (!task) {
+    return <Badge variant="outline" className={cn("font-medium", PRIORITY_STYLE[priority])}>{priority}</Badge>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+        <button type="button" title="Alterar prioridade" className="rounded-full transition hover:opacity-80">
+          <Badge variant="outline" className={cn("cursor-pointer gap-1 font-medium", PRIORITY_STYLE[priority])}>
+            {priority}
+            <ChevronDown className="h-2.5 w-2.5 opacity-70" />
+          </Badge>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        {PRIORITIES.map((p) => (
+          <DropdownMenuItem
+            key={p}
+            onSelect={(e) => {
+              e.stopPropagation();
+              upsertTask({ ...task, priority: p });
+            }}
+          >
+            <Badge variant="outline" className={cn("font-medium", PRIORITY_STYLE[p])}>{p}</Badge>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function Avatars({ ids, size = "sm" }: { ids: string[]; size?: "sm" | "md" }) {
@@ -50,9 +81,13 @@ export function Avatars({ ids, size = "sm" }: { ids: string[]; size?: "sm" | "md
 
 export function AssigneePicker({ task }: { task: Task }) {
   const { people, upsertTask } = useTasks();
+  const [query, setQuery] = useState("");
   const assigned = task.assignees.map((id) => personById(id)).filter((p) => !!p);
+  const filteredPeople = query.trim()
+    ? people.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    : people;
   return (
-    <Popover>
+    <Popover onOpenChange={(o) => { if (!o) setQuery(""); }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -78,10 +113,19 @@ export function AssigneePicker({ task }: { task: Task }) {
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-60 p-2" onClick={(e) => e.stopPropagation()}>
-        <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Responsáveis</p>
-        <div className="max-h-56 space-y-0.5 overflow-y-auto">
-          {people.map((p) => {
+      <PopoverContent align="end" className="w-64 space-y-2 p-2" onClick={(e) => e.stopPropagation()}>
+        <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Responsáveis</p>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar colaborador..."
+            className="h-7 pl-7 text-xs"
+          />
+        </div>
+        <div className="max-h-52 space-y-0.5 overflow-y-auto">
+          {filteredPeople.map((p) => {
             const checked = task.assignees.includes(p.id);
             return (
               <label
@@ -165,13 +209,54 @@ export function StatusSelect({ task }: { task: Task }) {
 }
 
 export function DueDate({ task }: { task: Task }) {
-  const d = daysUntil(task.dueDate);
-  const late = task.status !== "Aprovado" && d < 0;
-  const soon = task.status !== "Aprovado" && d >= 0 && d <= 7;
+  const { upsertTask } = useTasks();
+  const [open, setOpen] = useState(false);
+  const hasDate = Boolean(task.dueDate?.trim());
+  const d = hasDate ? daysUntil(task.dueDate) : Infinity;
+  const late = hasDate && task.status !== "Aprovado" && d < 0;
+  const soon = hasDate && task.status !== "Aprovado" && d >= 0 && d <= 7;
   return (
-    <span className={cn("inline-flex items-center gap-1 text-xs", late ? "font-semibold text-destructive" : soon ? "font-medium text-status-draft-foreground" : "text-muted-foreground")}
-      title={late ? `Atrasado ${-d} dia(s)` : soon ? `Vence em ${d} dia(s)` : undefined}>
-      {late ? <AlertTriangle className="h-3 w-3" /> : <CalendarDays className="h-3 w-3" />}{fmtDate(task.dueDate)}
-    </span>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          title={late ? `Atrasado ${-d} dia(s) · Clique para alterar` : soon ? `Vence em ${d} dia(s) · Clique para alterar` : "Clique para definir ou remover prazo"}
+          className={cn(
+            "inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs transition hover:bg-accent",
+            late ? "font-semibold text-destructive" : soon ? "font-medium text-status-draft-foreground" : "text-muted-foreground",
+          )}
+        >
+          {late ? <AlertTriangle className="h-3 w-3" /> : <CalendarDays className="h-3 w-3" />}
+          {hasDate ? fmtDate(task.dueDate) : "Sem prazo"}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-56 space-y-2 p-2.5" onClick={(e) => e.stopPropagation()}>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Prazo do documento</p>
+        <Input
+          type="date"
+          value={task.dueDate || ""}
+          onChange={(e) => {
+            upsertTask({ ...task, dueDate: e.target.value });
+            setOpen(false);
+          }}
+          className="h-8 text-xs"
+        />
+        {hasDate && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 w-full justify-start text-xs text-muted-foreground hover:text-destructive"
+            onClick={() => {
+              upsertTask({ ...task, dueDate: "" });
+              setOpen(false);
+            }}
+          >
+            <X className="mr-1.5 h-3.5 w-3.5" />Remover data (Sem prazo)
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -22,7 +22,7 @@ const schema = z.object({
   docType: z.string().trim().min(1, "Selecione o tipo de documento").max(10, "Tipo com até 10 caracteres"),
   gedeUrl: z.string().trim().max(500).refine((v) => !v || isNetPath(v) || /^https?:\/\//i.test(v), "Link GED inválido (use http(s):// ou caminho de rede)"),
   assignees: z.array(z.string()),
-  dueDate: z.string().min(1, "Informe o prazo"),
+  dueDate: z.string(),
   notes: z.string().max(2000),
 });
 
@@ -534,14 +534,34 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1.5"><Label>Data de Início</Label><Input type="date" value={form.startDate ?? ""} onChange={(e) => set("startDate", e.target.value)} /></div>
-                  <div className="space-y-1.5"><Label>Prazo (Data Final)</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Prazo (opcional)</Label>
+                      {form.dueDate && (
+                        <button type="button" onClick={() => set("dueDate", "")} className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-destructive">
+                          <X className="h-3 w-3" />Sem prazo
+                        </button>
+                      )}
+                    </div>
+                    <Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
+                  </div>
                 </div>
               )}
               <div className="sm:col-span-2 space-y-1.5"><Label>Título do documento</Label><Input value={form.title} onChange={(e) => set("title", e.target.value)} maxLength={150} /></div>
               {form.docType === NEW && (
                 <div className="sm:col-span-2 grid grid-cols-2 gap-2">
                   <div className="space-y-1.5"><Label>Data de Início</Label><Input type="date" value={form.startDate ?? ""} onChange={(e) => set("startDate", e.target.value)} /></div>
-                  <div className="space-y-1.5"><Label>Prazo (Data Final)</Label><Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Prazo (opcional)</Label>
+                      {form.dueDate && (
+                        <button type="button" onClick={() => set("dueDate", "")} className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-destructive">
+                          <X className="h-3 w-3" />Sem prazo
+                        </button>
+                      )}
+                    </div>
+                    <Input type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
+                  </div>
                 </div>
               )}
               <div className="space-y-1.5"><Label>Código SANDECH</Label><Input placeholder="ex.: SND-1420-MD-001" value={form.sandechCode ?? ""} onChange={(e) => set("sandechCode", e.target.value)} maxLength={60} /></div>

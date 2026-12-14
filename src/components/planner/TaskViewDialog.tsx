@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { docLabel, fmtDate, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
+import { docLabel, fmtDate, formatProjectLine, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, personById, revOf, STATUS_STYLE, useTasks, type Task } from "@/lib/tasks";
 import { Label } from "@/components/ui/label";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { cn } from "@/lib/utils";
@@ -176,7 +176,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
           <div className="space-y-4 p-6">
           <div className="divide-y divide-border/70 rounded-xl border border-border bg-card px-4 shadow-xs">
             <Row icon={Building2} label="Cliente">{companyOf(task.projectCode)?.name ?? "—"}</Row>
-            <Row icon={Briefcase} label="Projeto">{task.projectCode}{project ? ` · ${project.name}` : ""}</Row>
+            <Row icon={Briefcase} label="Projeto">{formatProjectLine(task.projectCode, project?.name) || "—"}</Row>
             {phase && <Row icon={Layers} label="Fase">{phase.name}</Row>}
             <Row icon={FileText} label="Disciplina"><span className="inline-flex items-center gap-2"><DocTypeBadge type={task.docType} />{docLabel(task.docType)}</span></Row>
             <Row icon={Hash} label="Código SANDECH"><CopyableCode value={task.sandechCode} label="Código SANDECH" /></Row>
@@ -191,7 +191,15 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
                 )}
               </div>
             </Row>
-            <Row icon={CalendarDays} label="Prazo">{task.startDate ? `${fmtDate(task.startDate)} → ${fmtDate(task.dueDate)}` : fmtDate(task.dueDate)}</Row>
+            <Row icon={CalendarDays} label="Prazo">
+              {task.startDate && task.dueDate
+                ? `${fmtDate(task.startDate)} → ${fmtDate(task.dueDate)}`
+                : task.dueDate
+                  ? fmtDate(task.dueDate)
+                  : task.startDate
+                    ? `${fmtDate(task.startDate)} → Sem prazo`
+                    : "Sem prazo"}
+            </Row>
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
