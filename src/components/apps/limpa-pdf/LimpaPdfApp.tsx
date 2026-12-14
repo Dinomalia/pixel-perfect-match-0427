@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import type { CleanMode, CleanReport } from "@/lib/limpa-pdf/watermark";
 import { FlattenCommentsTab } from "./FlattenCommentsTab";
 import { InteractiveEditor } from "./InteractiveEditor";
@@ -17,6 +18,26 @@ export function LimpaPdfApp() {
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const resultUrlRef = useRef<string | null>(null);
+  resultUrlRef.current = result?.url ?? null;
+
+  useEffect(() => {
+    const clearMemory = () => {
+      if (resultUrlRef.current) {
+        URL.revokeObjectURL(resultUrlRef.current);
+        resultUrlRef.current = null;
+      }
+      setFile(null);
+      setResult(null);
+      setError("");
+      if (inputRef.current) inputRef.current.value = "";
+    };
+    window.addEventListener("pagehide", clearMemory);
+    return () => {
+      window.removeEventListener("pagehide", clearMemory);
+      clearMemory();
+    };
+  }, []);
 
   const reset = () => {
     if (result) URL.revokeObjectURL(result.url);
@@ -37,8 +58,7 @@ export function LimpaPdfApp() {
         if (prev) URL.revokeObjectURL(prev.url);
         return { url, size: bytes.length, report };
       });
-    } catch (e) {
-      console.error(e);
+    } catch {
       setError("Não foi possível processar este PDF.");
     } finally {
       setBusy(false);
@@ -79,7 +99,11 @@ export function LimpaPdfApp() {
       <header className="mb-6 text-center">
         <h2 className="text-3xl font-bold tracking-tight text-foreground">Limpa PDF</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Remove a marca d&apos;água direto no seu navegador. Nada é enviado a servidores.
+          Remove a marca d&apos;água e fixa comentários direto no seu navegador.
+        </p>
+        <p className="mx-auto mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Processamento local — nenhum arquivo ou dado é armazenado
         </p>
       </header>
 

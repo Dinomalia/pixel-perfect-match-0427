@@ -36,6 +36,24 @@ export function InteractiveEditor({
   const loadedFileRef = useRef<File | null>(null);
   const page = pages[idx]!;
 
+  useEffect(() => {
+    const clearMem = () => {
+      loadedFileRef.current = null;
+      setFile(null);
+      setPages([]);
+      setPdfObjects([]);
+      setSelectedObjIds([]);
+      setPicked(null);
+      setSel(null);
+      if (inputRef.current) inputRef.current.value = "";
+    };
+    window.addEventListener("pagehide", clearMem);
+    return () => {
+      window.removeEventListener("pagehide", clearMem);
+      clearMem();
+    };
+  }, []);
+
   const draw = useCallback(() => {
     const downloadWithoutObjects = async () => {
     if (!file || selectedObjIds.length === 0) return;

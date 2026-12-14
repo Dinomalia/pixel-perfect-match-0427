@@ -105,4 +105,19 @@ describe("Revision integrity", () => {
     act(() => result.current.undo());
     expect(result.current.tasks.find((t) => t.id === "t2")?.history?.map((h) => h.rev)).toEqual(["0", "A"]);
   });
+
+  it("keeps primaryStatus, primaryAssignees, and primaryProjectCode pinned to the latest revision when inspecting older revisions", () => {
+    const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
+    const latest = result.current.tasks.find((t) => t.id === "t2")!;
+    const latestAssignees = latest.assignees;
+    const latestStatus = latest.status;
+    const latestProject = latest.projectCode;
+
+    act(() => result.current.swapRevision("t2", "0"));
+    const inspectingOld = result.current.tasks.find((t) => t.id === "t2")!;
+    expect(inspectingOld.revision).toBe("0");
+    expect(inspectingOld.primaryAssignees).toEqual(latestAssignees);
+    expect(inspectingOld.primaryStatus).toBe(latestStatus);
+    expect(inspectingOld.primaryProjectCode).toBe(latestProject);
+  });
 });

@@ -198,6 +198,77 @@ export function groupImportRowsByRevision<T extends ImportRowLike>(
   };
 }
 
+export type ImportDiffStatus = "new" | "update" | "unchanged";
+
+export interface ExistingTaskCompareLike {
+  id: string;
+  plannerTaskId?: string | undefined;
+  projectCode: string;
+  sandechCode?: string | undefined;
+  clientCode?: string | undefined;
+  title: string;
+  revision?: string | undefined;
+  status: string;
+  completedAt?: string | undefined;
+  priority: Priority;
+  dueDate: string;
+  assignees: string[];
+  gedeUrl: string;
+  folderPath?: string | undefined;
+  notes?: string | undefined;
+  checklist?: ChecklistItem[] | undefined;
+}
+
+export function hasImportedRowChanges(
+  row: ImportRowLike,
+  existing: ExistingTaskCompareLike,
+  resolvedAssigneeIds: string[],
+): boolean {
+  const sameText = (a?: string | null, b?: string | null) => (a ?? "").trim() === (b ?? "").trim();
+  if (!sameText(row.title, existing.title)) return true;
+  if (!sameText(row.status, existing.status)) return true;
+  if (Boolean(row.completedAt) !== Boolean(existing.completedAt)) return true;
+  if (row.priority !== existing.priority) return true;
+  if (!sameText(row.dueDate, existing.dueDate)) return true;
+  if (!sameText(row.gedeUrl, existing.gedeUrl)) return true;
+  if (!sameText(row.folderPath, existing.folderPath)) return true;
+  if (!sameText(row.notes, existing.notes)) return true;
+
+  const incAssignees = [...new Set(resolvedAssigneeIds)].sort().join(",");
+  const extAssignees = [...new Set(existing.assignees)].sort().join(",");
+  if (incAssignees !== extAssignees) return true;
+
+  const normChecklist = (items?: ChecklistItem[]) =>
+    (items ?? []).map((c) => `${c.text.trim()}::${c.done ? "1" : "0"}`).join("|");
+  if (normChecklist(row.checklist) !== normChecklist(existing.checklist)) return true;
+
+  return false;
+}
+
+export function classifyImportedRow(
+  row: ImportRowLike,
+  existingTasks: ExistingTaskCompareLike[],
+  fallbackProjectCode: string,
+  resolvedAssigneeIds: string[],
+): { status: ImportDiffStatus; existing?: ExistingTaskCompareLike } {
+  const rowRev = resolveRowRevision(row);
+  const exactRevMatch = existingTasks.find((t) => {
+    if (!isSameImportedDocument(row, t, fallbackProjectCode)) return false;
+    const extRev = (t.revision ?? extractRevisionFromText(t.sandechCode ?? t.title).rev ?? "0").trim().toUpperCase();
+    return extRev === rowRev;
+  });
+  const docMatch = exactRevMatch ?? existingTasks.find((t) => isSameImportedDocument(row, t, fallbackProjectCode));
+  if (!docMatch) return { status: "new" };
+
+  // Se for uma revisão diferente (ex.: nova revisão mais recente), precisa atualizar
+  const extRev = (docMatch.revision ?? extractRevisionFromText(docMatch.sandechCode ?? docMatch.title).rev ?? "0").trim().toUpperCase();
+  if (extRev !== rowRev) return { status: "update", existing: docMatch };
+
+  return hasImportedRowChanges(row, docMatch, resolvedAssigneeIds)
+    ? { status: "update", existing: docMatch }
+    : { status: "unchanged", existing: docMatch };
+}
+
 export function toRevisionSnapshot(
   row: ImportRowLike,
   rev: string,

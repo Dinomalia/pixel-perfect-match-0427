@@ -1195,8 +1195,15 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                                     const editingThis = cellEditLogId === cl.id;
                                     const saveCell = () => {
                                       const h = Number(cellHours.replace(",", "."));
-                                      if (!Number.isFinite(h) || h <= 0 || h > 24) {
-                                        toast.error("Informe horas válidas (0.01 a 24)");
+                                      if (!Number.isFinite(h) || h < 0 || h > 24) {
+                                        toast.error("Informe horas válidas (0 a 24)");
+                                        return;
+                                      }
+                                      if (h === 0) {
+                                        deleteTimeLog(cl.id);
+                                        toast.success("Lançamento excluído!");
+                                        setCellEditLogId(null);
+                                        if (cellLogs.length <= 1) setCellPopoverKey(null);
                                         return;
                                       }
                                       if (!cellDate) {
@@ -1225,7 +1232,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                                           <Input
                                             type="number"
                                             step="0.25"
-                                            min="0.01"
+                                            min="0"
                                             max="24"
                                             autoFocus
                                             value={cellHours}
@@ -1248,13 +1255,29 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                                           className="h-7 text-xs"
                                           maxLength={200}
                                         />
-                                        <div className="flex justify-end gap-1">
-                                          <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => { setCellEditLogId(null); if (cellLogs.length === 1) setCellPopoverKey(null); }}>
-                                            Cancelar
+                                        <div className="flex items-center justify-between gap-1">
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                            onClick={() => {
+                                              deleteTimeLog(cl.id);
+                                              toast.success("Lançamento excluído!");
+                                              setCellEditLogId(null);
+                                              if (cellLogs.length <= 1) setCellPopoverKey(null);
+                                            }}
+                                          >
+                                            <Trash2 className="mr-1 h-3 w-3" />Excluir
                                           </Button>
-                                          <Button type="button" size="sm" className="h-6 px-2 text-[11px]" onClick={saveCell}>
-                                            <Check className="mr-1 h-3 w-3" />Salvar
-                                          </Button>
+                                          <div className="flex gap-1">
+                                            <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => { setCellEditLogId(null); if (cellLogs.length === 1) setCellPopoverKey(null); }}>
+                                              Cancelar
+                                            </Button>
+                                            <Button type="button" size="sm" className="h-6 px-2 text-[11px]" onClick={saveCell}>
+                                              <Check className="mr-1 h-3 w-3" />Salvar
+                                            </Button>
+                                          </div>
                                         </div>
                                       </div>
                                     ) : (

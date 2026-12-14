@@ -26,6 +26,9 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
   const [collapsedRevs, setCollapsedRevs] = useState<Record<string, boolean>>({});
 
   const stageNamesSet = new Set(stages.map((s) => s.name));
+  const colStatus = (t: Task) => t.primaryStatus ?? t.status;
+  const colAssignees = (t: Task) => t.primaryAssignees ?? t.assignees;
+  const colProject = (t: Task) => t.primaryProjectCode ?? t.projectCode;
 
   let cols: Col[];
   if (groupBy === "status") {
@@ -37,19 +40,19 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
         title: s.name,
         dot: custom ? undefined : st.dot,
         color: custom,
-        items: sortActiveFirst(visibleTasks.filter((t) => (stageNamesSet.has(t.status) ? t.status === s.name : idx === 0))),
+        items: sortActiveFirst(visibleTasks.filter((t) => (stageNamesSet.has(colStatus(t)) ? colStatus(t) === s.name : idx === 0))),
       };
     });
   } else if (groupBy === "person") {
     const peopleIds = new Set(people.map((p) => p.id));
-    const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => !t.assignees.some((id) => peopleIds.has(id))));
+    const unassignedItems = sortActiveFirst(visibleTasks.filter((t) => !colAssignees(t).some((id) => peopleIds.has(id))));
     cols = [
-      ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), avatarColor: getPersonColor(p, people), items: sortActiveFirst(visibleTasks.filter((t) => t.assignees.includes(p.id))) })),
+      ...people.map((p) => ({ key: p.id, title: p.name, sub: p.role, avatar: initials(p.name), avatarColor: getPersonColor(p, people), items: sortActiveFirst(visibleTasks.filter((t) => colAssignees(t).includes(p.id))) })),
       { key: UNASSIGNED, title: "Desalocado", sub: "Sem responsável atribuído", avatar: "?", items: unassignedItems },
     ];
   } else {
-    const codes = [...new Set(visibleTasks.map((t) => t.projectCode))];
-    cols = projects.filter((p) => codes.includes(p.code)).map((p) => ({ key: p.code, title: p.code, sub: `${companyOf(p.code)?.name ?? ""} · ${p.name}`, items: sortActiveFirst(visibleTasks.filter((t) => t.projectCode === p.code)) }));
+    const codes = [...new Set(visibleTasks.map((t) => colProject(t)))];
+    cols = projects.filter((p) => codes.includes(p.code)).map((p) => ({ key: p.code, title: p.code, sub: `${companyOf(p.code)?.name ?? ""} · ${p.name}`, items: sortActiveFirst(visibleTasks.filter((t) => colProject(t) === p.code)) }));
   }
 
   const drop = (id: string, key: string) => {
@@ -172,6 +175,11 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
                   <p className="truncate font-mono text-[10px] font-medium text-muted-foreground">{t.sandechCode}</p>
                 )}
                 <h3 className="text-sm font-semibold leading-snug">{t.title}</h3>
+                {t.activeRevisionId && t.latestRevision && t.activeRevisionId !== t.latestRevision && (
+                  <p className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                    Rev. {t.activeRevisionId} — {t.assignees.map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", ") || "Sem responsável"}
+                  </p>
+                )}
                 {(t.subtags?.length ?? 0) > 0 && (
                   <div className="flex flex-wrap gap-1">
                     {t.subtags!.map((tag) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyImportedRow,
   compareRevisions,
   extractRevisionFromText,
   groupImportRowsByRevision,
@@ -175,4 +176,48 @@ describe("importRevisions", () => {
     expect(groupImportRowsByRevision(rows, "22.140").groupedRevisionsCount).toBe(1);
   });
 
+  it("classifies reimported rows into new, update, or unchanged idempotently", () => {
+    const existing = [
+      {
+        id: "t1",
+        projectCode: "PRJ-1",
+        sandechCode: "DE-PRJ-0001_A",
+        title: "Arranjo Geral",
+        revision: "A",
+        status: "Elaboração",
+        priority: "Média" as const,
+        dueDate: "2026-12-10",
+        assignees: ["p1"],
+        gedeUrl: "https://ged/doc1",
+        folderPath: "\\\\srv\\doc1",
+        notes: "Nota inicial",
+        checklist: [{ id: "c1", text: "Check 1", done: false }],
+      },
+    ];
+
+    const identical = makeRow({
+      inferredProjectCode: "PRJ-1",
+      sandechCode: "DE-PRJ-0001_A",
+      title: "Arranjo Geral",
+      revision: "A",
+      status: "Elaboração",
+      priority: "Média",
+      dueDate: "2026-12-10",
+      gedeUrl: "https://ged/doc1",
+      folderPath: "\\\\srv\\doc1",
+      notes: "Nota inicial",
+      checklist: [{ id: "c99", text: "Check 1", done: false }],
+    });
+    expect(classifyImportedRow(identical, existing, "PRJ-1", ["p1"]).status).toBe("unchanged");
+
+    const modified = { ...identical, status: "Verificação" };
+    expect(classifyImportedRow(modified, existing, "PRJ-1", ["p1"]).status).toBe("update");
+
+    const brandNew = makeRow({
+      inferredProjectCode: "PRJ-1",
+      sandechCode: "DE-PRJ-0002_0",
+      title: "Outro Desenho",
+    });
+    expect(classifyImportedRow(brandNew, existing, "PRJ-1", ["p1"]).status).toBe("new");
+  });
 });

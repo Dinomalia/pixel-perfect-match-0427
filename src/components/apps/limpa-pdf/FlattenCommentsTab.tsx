@@ -50,7 +50,26 @@ export function FlattenCommentsTab({
         toast.error("Não foi possível ler os comentários deste PDF.");
       })
       .finally(() => setLoading(false));
+    return () => {
+      loadedFileRef.current = null;
+      setComments([]);
+      setSelectedIds([]);
+    };
   }, [sharedFile]);
+
+  useEffect(() => {
+    const clearAll = () => {
+      loadedFileRef.current = null;
+      setComments([]);
+      setSelectedIds([]);
+      if (inputRef.current) inputRef.current.value = "";
+    };
+    window.addEventListener("pagehide", clearAll);
+    return () => {
+      window.removeEventListener("pagehide", clearAll);
+      clearAll();
+    };
+  }, []);
 
   const pages = useMemo(() => [...new Set(comments.map((c) => c.page))].sort((a, b) => a - b), [comments]);
   const authors = useMemo(() => [...new Set(comments.map((c) => c.author))].sort(), [comments]);
@@ -97,8 +116,7 @@ export function FlattenCommentsTab({
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       toast.success(`${fixedCount} comentário(s) fixado(s)!`);
-    } catch (e) {
-      console.error(e);
+    } catch {
       toast.error("Erro ao fixar comentários no PDF.");
     } finally {
       setBusy(false);

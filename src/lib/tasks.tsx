@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
+import { toast } from "sonner";
 import { loadCloudState, saveCloudState, saveCloudStateKeepalive, type ActiveTimerState, type CloudPlannerPayload } from "./cloudStorage";
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 import type { MentionNotification, TaskComment } from "./taskChat";
-import { compareRevisions, isSameImportedDocument } from "./importRevisions";
+import { compareRevisions, extractRevisionFromText, isSameImportedDocument } from "./importRevisions";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -251,6 +252,10 @@ export type Task = {
   plannedDays?: string[] | undefined;
   excludedDays?: string[] | undefined;
   isLatestCompleted?: boolean | undefined;
+  primaryStatus?: Status | undefined;
+  primaryAssignees?: string[] | undefined;
+  primaryProjectCode?: string | undefined;
+  latestRevision?: string | undefined;
 };
 
 export type TrashRevision = { id: string; taskId: string; taskTitle: string; snap: RevisionSnapshot; wasCurrent: boolean; deletedAt: string };
@@ -362,10 +367,18 @@ function applyStageTransition(prev: Task | undefined, next: Task, actorName?: st
 
 export function selectRevision(t: Task, rev?: string): Task {
   const latestDone = Boolean(t.completedAt);
+  const latestRev = revOf(t);
+  const baseMeta = {
+    primaryStatus: t.status,
+    primaryAssignees: t.assignees,
+    primaryProjectCode: t.projectCode,
+    latestRevision: latestRev,
+  };
   const selected = t.history?.find((h) => h.rev === rev);
-  if (!selected || rev === revOf(t)) return { ...t, activeRevisionId: revOf(t), isLatestCompleted: latestDone };
+  if (!selected || rev === latestRev) return { ...t, ...baseMeta, activeRevisionId: latestRev, isLatestCompleted: latestDone };
   return {
     ...applySnapshot(t, selected),
+    ...baseMeta,
     activeRevisionId: selected.rev,
     isLatestCompleted: latestDone,
     history: [...(t.history ?? []).filter((h) => h.rev !== selected.rev), snapshotOf(t, "")],
@@ -374,8 +387,16 @@ export function selectRevision(t: Task, rev?: string): Task {
 
 export function updateRevision(t: Task, edited: Task): Task {
   const rev = edited.activeRevisionId ?? revOf(edited);
+  const {
+    activeRevisionId: _active,
+    isLatestCompleted: _latest,
+    primaryStatus: _ps,
+    primaryAssignees: _pa,
+    primaryProjectCode: _pp,
+    latestRevision: _lr,
+    ...data
+  } = edited;
   if (rev === revOf(t)) {
-    const { activeRevisionId: _active, isLatestCompleted: _latest, ...data } = edited;
     return { ...data, revision: revOf(t), history: t.history, deletedAt: t.deletedAt };
   }
   if (!t.history?.some((h) => h.rev === rev)) return t;
@@ -808,6 +829,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     try {
       bc = new BroadcastChannel("projecthub-sync");
       bc.onmessage = (ev) => {
+        if (
+          pendingSave.current ||
+          inFlightSaves.current > 0 ||
+          Date.now() - lastLocalEditAt.current < 3000
+        ) return;
         if (ev.data && typeof ev.data === "object") {
           applyRemote(ev.data as CloudPlannerPayload);
         }
@@ -869,7 +895,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         bc.close();
       } catch {}
       void saveCloudState(payload).then(({ error }) => {
-        if (!error) lastCloudJson.current = serialized;
+        if (error) {
+          toast.error("Falha ao sincronizar alterações com a nuvem. Verifique sua conexão.");
+        } else {
+          lastCloudJson.current = serialized;
+        }
       }).finally(() => {
         inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
       });
@@ -1208,18 +1238,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }),
     deduplicateTasks: () => {
       const seenPlanner = new Set<string>();
-      const seenTitleProj = new Set<string>();
+      const seenDocKey = new Set<string>();
       const dupIds = new Set<string>();
       for (const t of allTasks) {
         if (t.deletedAt) continue;
-        const tpKey = `${t.projectCode.trim().toUpperCase()}::${t.title.trim().toLowerCase()}`;
+        const proj = t.projectCode.trim().toUpperCase();
+        const docKey = t.sandechCode?.trim()
+          ? `${proj}::code::${extractRevisionFromText(t.sandechCode).base.replace(/\s+/g, "").toUpperCase()}`
+          : `${proj}::title::${t.title.trim().toLowerCase()}`;
         const dupByPlanner = t.plannerTaskId ? seenPlanner.has(t.plannerTaskId) : false;
-        const dupByTitleProj = seenTitleProj.has(tpKey);
-        if (dupByPlanner || dupByTitleProj) {
+        const dupByDocKey = seenDocKey.has(docKey);
+        if (dupByPlanner || dupByDocKey) {
           dupIds.add(t.id);
         } else {
           if (t.plannerTaskId) seenPlanner.add(t.plannerTaskId);
-          seenTitleProj.add(tpKey);
+          seenDocKey.add(docKey);
         }
       }
       if (dupIds.size > 0) {

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasks, type ChecklistItem, type Priority, type RevisionSnapshot, type Task } from "@/lib/tasks";
-import { groupImportRowsByRevision, isSameImportedDocument, toRevisionSnapshot } from "@/lib/importRevisions";
+import { classifyImportedRow, groupImportRowsByRevision, isSameImportedDocument, toRevisionSnapshot } from "@/lib/importRevisions";
 import { readImportedDocumentFields } from "@/lib/importChecklist";
 import { parseImportedProject } from "@/lib/importProject";
 
@@ -248,6 +248,25 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
   ));
   const selectedRows = rows.filter((r) => r.selected).map(withImportScope);
   const previewGrouping = groupImportRowsByRevision(selectedRows, targetProjectCode);
+
+  const previewDiff = useMemo(() => {
+    const personMap = new Map(people.map((p) => [p.name.toLowerCase(), p.id]));
+    let newCount = 0;
+    let updateCount = 0;
+    let unchangedCount = 0;
+    for (const group of previewGrouping.groups) {
+      const r = group.latest;
+      const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
+      const assigneeIds = r.assigneeNames
+        .map((n) => personMap.get(n.toLowerCase()))
+        .filter((id): id is string => Boolean(id));
+      const { status } = classifyImportedRow(r, tasks, resolvedProj, assigneeIds);
+      if (status === "new") newCount++;
+      else if (status === "update") updateCount++;
+      else unchangedCount++;
+    }
+    return { newCount, updateCount, unchangedCount };
+  }, [previewGrouping.groups, people, tasks, targetProjectCode]);
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
@@ -497,14 +516,31 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     const { groups, groupedRevisionsCount } = groupImportRowsByRevision(selected, targetProjectCode);
     const toUpsert: Task[] = [];
     let skippedDup = 0;
+    let unchangedSkipped = 0;
+    let updatedCount = 0;
+    let insertedCount = 0;
 
     for (const group of groups) {
       const r = group.latest;
-      const existing = findExisting(r);
+      const resolvedProj = (r.inferredProjectCode || targetProjectCode || "IMP").toUpperCase();
+      const assigneeIds = resolveAssignees(r.assigneeNames);
+      const classified = classifyImportedRow(r, tasks, resolvedProj, assigneeIds);
+      const existing = (classified.existing ? tasks.find((t) => t.id === classified.existing!.id) : undefined) ?? findExisting(r);
       if (existing && !updateDuplicates) {
         skippedDup++;
         continue;
       }
+
+      const hasOlderRevisions = group.olderRevisions.some(
+        ({ rev }) => !(existing?.history ?? []).some((h) => h.rev.toUpperCase() === rev.toUpperCase()),
+      );
+      if (classified.status === "unchanged" && !hasOlderRevisions) {
+        unchangedSkipped++;
+        continue;
+      }
+
+      if (existing) updatedCount++;
+      else insertedCount++;
 
       // Resolve project & company (priorizando o Bucket do Planner)
       let projectCode = targetProjectCode || "IMP";
@@ -544,8 +580,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         stageSet.add(r.status.toLowerCase());
       }
 
-      // Resolve assignees
-      const assigneeIds = resolveAssignees(r.assigneeNames);
+      // Resolve assignees (já resolvidos acima)
       const olderSnapshots: RevisionSnapshot[] = group.olderRevisions.map(({ row, rev }) => {
         if (createMissingStages && !stageSet.has(row.status.toLowerCase())) {
           addStage(row.status, "#64748b");
@@ -591,8 +626,10 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
     }
 
     if (toUpsert.length > 0) upsertManyTasks(toUpsert);
-    const revMsg = groupedRevisionsCount > 0 ? ` (${groupedRevisionsCount} revisão(ões) agrupada(s) no histórico)` : "";
-    toast.success(`${toUpsert.length} documento(s) importado(s)${revMsg}${skippedDup ? ` · ${skippedDup} duplicado(s) ignorado(s)` : ""}`);
+    const ignoredTotal = skippedDup + unchangedSkipped;
+    const revMsg = groupedRevisionsCount > 0 ? ` · ${groupedRevisionsCount} rev. no histórico` : "";
+    const skipMsg = ignoredTotal > 0 ? ` · ${ignoredTotal} sem alterações/ignorado(s)` : "";
+    toast.success(`${insertedCount} novo(s), ${updatedCount} atualizado(s)${revMsg}${skipMsg}`);
     onClose();
     setRows([]);
     setFileName("");
@@ -687,15 +724,28 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           )}
 
           {rows.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-              <span>
-                Pré-visualização: <b className="text-foreground">{previewGrouping.uniqueCount}</b> documento(s) único(s) serão criado(s)/atualizado(s)
-              </span>
-              {previewGrouping.groupedRevisionsCount > 0 && (
-                <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-semibold text-primary">
-                  {previewGrouping.groupedRevisionsCount} revisão(ões) agrupada(s) automaticamente no histórico
+            <div className="space-y-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Pré-visualização: <b className="text-foreground">{previewGrouping.uniqueCount}</b> documento(s) único(s) na seleção
                 </span>
-              )}
+                {previewGrouping.groupedRevisionsCount > 0 && (
+                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-semibold text-primary">
+                    {previewGrouping.groupedRevisionsCount} revisão(ões) agrupada(s) automaticamente no histórico
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                  Novos cards a inserir: {previewDiff.newCount}
+                </span>
+                <span className="rounded bg-blue-500/15 px-2 py-0.5 font-semibold text-blue-700 dark:text-blue-300">
+                  Com alterações (atualizar): {updateDuplicates ? previewDiff.updateCount : 0}
+                </span>
+                <span className="rounded bg-muted px-2 py-0.5 font-medium text-muted-foreground">
+                  Sem alterações (ignorar): {previewDiff.unchangedCount + (updateDuplicates ? 0 : previewDiff.updateCount)}
+                </span>
+              </div>
             </div>
           )}
 
