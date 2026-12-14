@@ -96,15 +96,61 @@ export function clearTintInRect(img: Img, rect: Rect, fill: FillMode): number {
 }
 
 /** Brush: replaces non-dark pixels in a circle by the averaged surrounding paper (or white). */
-export function brush(img: Img, cx: number, cy: number, radius: number, fill: FillMode): void {
+export function brush(img: Img, cx: number, cy: number, radius: number, fill: FillMode, ignoreProtected = false): void {
   const c: RGB = fill === "white" ? [255, 255, 255] : paperAround(img, Math.round(cx), Math.round(cy), Math.round(radius * 3));
   const r2 = radius * radius;
   for (let y = Math.max(0, Math.floor(cy - radius)); y < Math.min(img.height, cy + radius); y++) {
     for (let x = Math.max(0, Math.floor(cx - radius)); x < Math.min(img.width, cx + radius); x++) {
       if ((x - cx) ** 2 + (y - cy) ** 2 > r2) continue;
       const i = (y * img.width + x) * 4;
-      if (isProtected(img.data[i]!, img.data[i + 1]!, img.data[i + 2]!)) continue;
+      if (!ignoreProtected && isProtected(img.data[i]!, img.data[i + 1]!, img.data[i + 2]!)) continue;
       fillAt(img, i, c);
     }
   }
+}
+
+/** Solid fill in a rectangle (ignores `isProtected`), for erasing stamps/dark marks or adding opaque redactions. */
+export function fillRectArea(img: Img, rect: Rect, fill: FillMode, customRgb?: RGB): number {
+  const c: RGB =
+    customRgb ??
+    (fill === "white"
+      ? [255, 255, 255]
+      : paperAround(img, Math.round(rect.x + rect.w / 2), Math.round(rect.y + rect.h / 2), Math.max(24, Math.max(rect.w, rect.h))));
+  let count = 0;
+  for (let y = Math.max(0, Math.floor(rect.y)); y < Math.min(img.height, Math.ceil(rect.y + rect.h)); y++) {
+    for (let x = Math.max(0, Math.floor(rect.x)); x < Math.min(img.width, Math.ceil(rect.x + rect.w)); x++) {
+      const i = (y * img.width + x) * 4;
+      fillAt(img, i, c);
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Draws text onto an ImageData buffer using an offscreen 2D canvas. */
+export function drawTextOnImg(
+  img: Img,
+  x: number,
+  y: number,
+  text: string,
+  fontSizePx: number,
+  colorHex: string,
+): void {
+  const clean = text.trim();
+  if (!clean) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  ctx.font = `600 ${Math.max(10, fontSizePx)}px sans-serif`;
+  ctx.fillStyle = colorHex;
+  ctx.textBaseline = "top";
+  const lines = clean.split(/\r?\n/);
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, x, y + idx * (fontSizePx * 1.25));
+  });
+  const out = ctx.getImageData(0, 0, img.width, img.height);
+  img.data.set(out.data);
 }
