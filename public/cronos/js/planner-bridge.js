@@ -54,11 +54,40 @@
       const msg = ev.data;
       if (!msg || typeof msg.type !== 'string') return;
 
+      if (msg.type === 'CRONOS_PING' && _initResolve) {
+        enviarParaPai({ type: 'CRONOS_READY' });
+        return;
+      }
+
       if (msg.type === 'CRONOS_INIT') {
         const p = msg.payload || {};
+        let registros = Array.isArray(p.registros) ? p.registros : [];
+        let listaDocs = Array.isArray(p.lista_documentos) ? p.lista_documentos : [];
+        let migratedLocal = false;
+        // Se o banco ainda estiver vazio, recupera automaticamente eventual backup local do navegador
+        if (registros.length === 0) {
+          try {
+            const rawReg = global.localStorage.getItem(APP.CONFIG.KEYS.REGISTROS);
+            const parsedReg = rawReg ? JSON.parse(rawReg) : null;
+            if (Array.isArray(parsedReg) && parsedReg.length > 0) {
+              registros = parsedReg;
+              migratedLocal = true;
+            }
+          } catch {}
+        }
+        if (listaDocs.length === 0) {
+          try {
+            const rawLd = global.localStorage.getItem(APP.CONFIG.KEYS.LISTA_DOCS);
+            const parsedLd = rawLd ? JSON.parse(rawLd) : null;
+            if (Array.isArray(parsedLd) && parsedLd.length > 0) {
+              listaDocs = parsedLd;
+              migratedLocal = true;
+            }
+          } catch {}
+        }
         _cloudState = {
-          registros: Array.isArray(p.registros) ? p.registros : [],
-          lista_documentos: Array.isArray(p.lista_documentos) ? p.lista_documentos : [],
+          registros,
+          lista_documentos: listaDocs,
           configuracoes: p.configuracoes && typeof p.configuracoes === 'object' ? p.configuracoes : null
         };
         if (_cloudState.configuracoes && APP.Settings) {
@@ -68,6 +97,9 @@
         if (_initResolve) {
           _initResolve(_cloudState);
           _initResolve = null;
+        }
+        if (migratedLocal) {
+          salvarNaNuvem().catch(() => {});
         }
       } else if (msg.type === 'CRONOS_SYNC') {
         const p = msg.payload || {};
@@ -106,6 +138,7 @@
       },
       async gravar(lista) {
         _cloudState.registros = Array.isArray(lista) ? lista : [];
+        try { global.localStorage.setItem(APP.CONFIG.KEYS.REGISTROS, JSON.stringify(_cloudState.registros)); } catch {}
         return salvarNaNuvem();
       }
     });
@@ -119,6 +152,7 @@
         },
         async gravar(lista) {
           _cloudState.lista_documentos = Array.isArray(lista) ? lista : [];
+          try { global.localStorage.setItem(APP.CONFIG.KEYS.LISTA_DOCS, JSON.stringify(_cloudState.lista_documentos)); } catch {}
           return salvarNaNuvem();
         }
       });
@@ -135,6 +169,14 @@
     }
 
     enviarParaPai({ type: 'CRONOS_READY' });
+    let readyTries = 0;
+    const readyTimer = global.setInterval(() => {
+      if (!_initResolve || ++readyTries >= 12) {
+        global.clearInterval(readyTimer);
+        return;
+      }
+      enviarParaPai({ type: 'CRONOS_READY' });
+    }, 400);
   }
 
   /* =========================================================================

@@ -13,6 +13,7 @@ export function CronosView() {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const lastUpdatedAtRef = useRef<string | null>(null);
   const savingRef = useRef(false);
+  const initializedRef = useRef(false);
 
   const postToFrame = (msg: unknown) => {
     iframeRef.current?.contentWindow?.postMessage(msg, window.location.origin);
@@ -29,6 +30,7 @@ export function CronosView() {
         if (!active) return;
         const payload: CronosPayload = res.json ? (JSON.parse(res.json) as CronosPayload) : {};
         if (isInit) {
+          initializedRef.current = true;
           lastUpdatedAtRef.current = res.updatedAt ?? null;
           postToFrame({ type: "CRONOS_INIT", payload });
         } else if (res.updatedAt && res.updatedAt !== lastUpdatedAtRef.current && !savingRef.current) {
@@ -94,6 +96,11 @@ export function CronosView() {
       ref={iframeRef}
       src="/cronos/index.html"
       title="CRONOS — Gestão de Suprimentos"
+      onLoad={() => {
+        if (!initializedRef.current) {
+          postToFrame({ type: "CRONOS_PING" });
+        }
+      }}
       className="h-[calc(100vh-140px)] min-h-[720px] w-full rounded-xl border border-border bg-card shadow-card"
     />
   );

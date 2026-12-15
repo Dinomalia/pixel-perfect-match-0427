@@ -698,10 +698,18 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const cloudReady = useRef(false);
   const skipNextCloudSave = useRef(false);
   const pendingSave = useRef(false);
+  const hasUnsavedChangesRef = useRef(false);
   const inFlightSaves = useRef(0);
   const lastLocalEditAt = useRef(0);
   const lastCloudJson = useRef("");
+  const lastAppliedRemoteJson = useRef("");
+  const retrySaveTimerRef = useRef<number | null>(null);
   const recoveredTimerKeysRef = useRef<Set<string>>(new Set());
+  const markLocalDirty = () => {
+    hasUnsavedChangesRef.current = true;
+    lastLocalEditAt.current = Date.now();
+    pendingSave.current = true;
+  };
   const [filters, setF] = useState<Filters>({ search: "", company: "all", project: "all", phase: "all", person: "all", docType: "all" });
 
   useEffect(() => {
@@ -812,9 +820,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const syncFromCloud = () => {
       if (
         !cloudReady.current ||
+        hasUnsavedChangesRef.current ||
         pendingSave.current ||
         inFlightSaves.current > 0 ||
-        Date.now() - lastLocalEditAt.current < 3000 ||
+        Date.now() - lastLocalEditAt.current < 5000 ||
         cancelled
       ) return;
       void loadCloudState().then(({ data, error }) => {
@@ -822,13 +831,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           cancelled ||
           error ||
           !data ||
+          hasUnsavedChangesRef.current ||
           pendingSave.current ||
           inFlightSaves.current > 0 ||
-          Date.now() - lastLocalEditAt.current < 3000
+          Date.now() - lastLocalEditAt.current < 5000
         ) return;
         const serialized = JSON.stringify(data);
         if (serialized === lastCloudJson.current) return;
         lastCloudJson.current = serialized;
+        lastAppliedRemoteJson.current = serialized;
         applyRemote(data);
       });
     };
@@ -843,11 +854,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       bc = new BroadcastChannel("projecthub-sync");
       bc.onmessage = (ev) => {
         if (
+          hasUnsavedChangesRef.current ||
           pendingSave.current ||
           inFlightSaves.current > 0 ||
-          Date.now() - lastLocalEditAt.current < 3000
+          Date.now() - lastLocalEditAt.current < 5000
         ) return;
         if (ev.data && typeof ev.data === "object") {
+          lastAppliedRemoteJson.current = JSON.stringify(ev.data);
           applyRemote(ev.data as CloudPlannerPayload);
         }
       };
@@ -891,17 +904,29 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     if (!loaded) return;
     const payload = { tasks: allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimers: activeTimersMap, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes };
     if (!cloudReady.current) return;
+    const serialized = JSON.stringify(payload);
     if (skipNextCloudSave.current) {
       skipNextCloudSave.current = false;
+      if (!hasUnsavedChangesRef.current) {
+        lastCloudJson.current = serialized;
+        return;
+      }
+    }
+    if (serialized === lastCloudJson.current && !hasUnsavedChangesRef.current) {
       return;
     }
+    hasUnsavedChangesRef.current = true;
     pendingSave.current = true;
     lastLocalEditAt.current = Date.now();
-    const timer = setTimeout(() => {
+    if (retrySaveTimerRef.current !== null) {
+      window.clearTimeout(retrySaveTimerRef.current);
+      retrySaveTimerRef.current = null;
+    }
+
+    const executeSave = () => {
       pendingSave.current = false;
+      const editSnapshotAt = lastLocalEditAt.current;
       inFlightSaves.current += 1;
-      lastLocalEditAt.current = Date.now();
-      const serialized = JSON.stringify(payload);
       try {
         const bc = new BroadcastChannel("projecthub-sync");
         bc.postMessage(payload);
@@ -909,16 +934,25 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       } catch {}
       void saveCloudState(payload).then(({ error }) => {
         if (error) {
-          toast.error("Falha ao sincronizar alterações com a nuvem. Verifique sua conexão.");
+          hasUnsavedChangesRef.current = true;
+          toast.error("Falha ao sincronizar alterações com a nuvem. Tentando novamente...");
+          retrySaveTimerRef.current = window.setTimeout(() => {
+            retrySaveTimerRef.current = null;
+            executeSave();
+          }, 2000);
         } else {
           lastCloudJson.current = serialized;
+          if (lastLocalEditAt.current <= editSnapshotAt) {
+            hasUnsavedChangesRef.current = false;
+          }
         }
       }).finally(() => {
         inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
       });
-    }, 400);
+    };
+
+    const timer = setTimeout(executeSave, 250);
     return () => {
-      pendingSave.current = false;
       clearTimeout(timer);
     };
   }, [allTasks, projects, parentProjects, projectPhases, stages, availableSubtags, subtagColors, plannedEmissions, taskComments, mentionNotifications, timeLogs, activeTimersMap, assignmentNotifications, companies, revTrash, people, customDocTypes, hiddenDocTypes, loaded]);
@@ -1025,6 +1059,29 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           customDocTypes: snap.customDocTypes,
           hiddenDocTypes: snap.hiddenDocTypes,
         });
+      } else if (hasUnsavedChangesRef.current || pendingSave.current) {
+        saveCloudStateKeepalive({
+          tasks: snap.allTasks,
+          projects: snap.projects,
+          parentProjects: snap.parentProjects,
+          projectPhases: snap.projectPhases,
+          stages: snap.stages,
+          availableSubtags: snap.availableSubtags,
+          subtagColors: snap.subtagColors,
+          plannedEmissions: snap.plannedEmissions,
+          taskComments: snap.taskComments,
+          mentionNotifications: snap.mentionNotifications,
+          timeLogs: snap.timeLogs,
+          activeTimers: snap.activeTimersMap,
+          assignmentNotifications: snap.assignmentNotifications,
+          companies: snap.companies,
+          revTrash: snap.revTrash,
+          people: snap.people,
+          customDocTypes: snap.customDocTypes,
+          hiddenDocTypes: snap.hiddenDocTypes,
+        });
+        hasUnsavedChangesRef.current = false;
+        pendingSave.current = false;
       }
     };
 
@@ -1231,24 +1288,28 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const actorName = people.find((p) => p.id === actorId)?.name;
       const withHistory = applyStageTransition(prev, normalizedTask, actorName);
       pushActionUndo(prev ? `Edição de "${withHistory.title}"` : `Criação de "${withHistory.title}"`, allTasks);
+      markLocalDirty();
       setTasks((ts) => (ts.some((x) => x.id === withHistory.id) ? ts.map((x) => (x.id === withHistory.id ? updateRevision(x, withHistory) : x)) : [...ts, withHistory]));
     },
-    upsertManyTasks: (incoming) => setTasks((ts) => {
-      const next = [...ts];
-      for (const item of incoming) {
-        const idx = next.findIndex((x) =>
-          !x.deletedAt && (x.id === item.id || isSameImportedDocument(
-            { ...item, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === item.projectCode)?.companyId)?.name },
-            { ...x, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === x.projectCode)?.companyId)?.name },
-            item.projectCode,
-          )),
-        );
-        const existing = next[idx];
-        if (existing) next[idx] = mergeImportedRevisions(existing, { ...existing, ...item, id: existing.id });
-        else next.push(item);
-      }
-      return next;
-    }),
+    upsertManyTasks: (incoming) => {
+      markLocalDirty();
+      setTasks((ts) => {
+        const next = [...ts];
+        for (const item of incoming) {
+          const idx = next.findIndex((x) =>
+            !x.deletedAt && (x.id === item.id || isSameImportedDocument(
+              { ...item, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === item.projectCode)?.companyId)?.name },
+              { ...x, inferredCompany: companies.find((c) => c.id === parentProjects.find((p) => p.code === x.projectCode)?.companyId)?.name },
+              item.projectCode,
+            )),
+          );
+          const existing = next[idx];
+          if (existing) next[idx] = mergeImportedRevisions(existing, { ...existing, ...item, id: existing.id });
+          else next.push(item);
+        }
+        return next;
+      });
+    },
     deduplicateTasks: () => {
       const seenPlanner = new Set<string>();
       const seenDocKey = new Set<string>();
@@ -1370,19 +1431,23 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (!task || (rev !== revOf(task) && !task.history?.some((h) => h.rev === rev))) return;
       setActiveRevisions((a) => ({ ...a, [id]: rev }));
     },
-    toggleQualityRework: (id) => setTasks((ts) => ts.map((x) => {
-      if (x.id !== id) return x;
-      const selected = selectRevision(x, activeRevisions[id]);
-      const nextRework = selected.qualityRework ? 0 : 1;
-      return updateRevision(x, {
-        ...selected,
-        qualityRework: nextRework,
-        qualityReworkAt: nextRework > 0 ? (selected.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined,
-      });
-    })),
+    toggleQualityRework: (id) => {
+      markLocalDirty();
+      setTasks((ts) => ts.map((x) => {
+        if (x.id !== id) return x;
+        const selected = selectRevision(x, activeRevisions[id]);
+        const nextRework = selected.qualityRework ? 0 : 1;
+        return updateRevision(x, {
+          ...selected,
+          qualityRework: nextRework,
+          qualityReworkAt: nextRework > 0 ? (selected.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined,
+        });
+      }));
+    },
     updateChecklist: (id, fn) => {
       const target = allTasks.find((t) => t.id === id);
       if (target) pushActionUndo(`Checklist de "${target.title}"`, allTasks);
+      markLocalDirty();
       setTasks((ts) => ts.map((x) => {
         if (x.id !== id) return x;
         const selected = selectRevision(x, activeRevisions[id]);
