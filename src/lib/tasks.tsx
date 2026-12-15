@@ -701,6 +701,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const inFlightSaves = useRef(0);
   const lastLocalEditAt = useRef(0);
   const lastCloudJson = useRef("");
+  const recoveredTimerKeysRef = useRef<Set<string>>(new Set());
   const [filters, setF] = useState<Filters>({ search: "", company: "all", project: "all", phase: "all", person: "all", docType: "all" });
 
   useEffect(() => {
@@ -740,34 +741,46 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(data.timeLogs)) setTimeLogs(data.timeLogs as TimeLog[]);
       if (data.activeTimers && typeof data.activeTimers === "object") {
         const remoteMap = data.activeTimers;
-        setActiveTimersMap(remoteMap);
         const actor = currentActorId();
         const remoteTimer = remoteMap[actor] ?? null;
-        // Se o timer remoto ficou órfão (crash/fechamento abrupto > 45s sem heartbeat), recupera na carga
+        // Se o timer remoto ficou órfão (crash/fechamento abrupto > 45s sem heartbeat), recupera UMA única vez e remove do mapa
         if (remoteTimer && remoteTimer.lastSeenAt && Date.now() - remoteTimer.lastSeenAt > 45_000) {
-          const endMs = remoteTimer.lastSeenAt;
-          const elapsedMs = Math.max(0, endMs - remoteTimer.startedAt) + (remoteTimer.accumulatedSeconds ?? 0) * 1000;
-          if (elapsedMs >= 1000) {
-            const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
-            const d = new Date(endMs);
-            const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-            const refTask = (data.tasks as Task[] | undefined)?.find((x) => x.id === remoteTimer.taskId);
-            const recovered: TimeLog = {
-              id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              taskId: remoteTimer.taskId,
-              personId: actor !== "default" ? actor : remoteTimer.personId,
-              workDate,
-              hours,
-              notes: "Cronômetro automático (recuperado ao reabrir)",
-              taskTitle: refTask?.title,
-              projectCode: refTask?.projectCode,
-              sandechCode: refTask?.sandechCode,
-            };
-            setTimeLogs((ls) => [recovered, ...ls]);
+          const cleanedMap = { ...remoteMap };
+          delete cleanedMap[actor];
+          setActiveTimersMap(cleanedMap);
+
+          const timerKey = `${actor}::${remoteTimer.taskId}::${remoteTimer.startedAt}::${remoteTimer.lastSeenAt}`;
+          if (!recoveredTimerKeysRef.current.has(timerKey)) {
+            recoveredTimerKeysRef.current.add(timerKey);
+            const endMs = remoteTimer.lastSeenAt;
+            const elapsedMs = Math.max(0, endMs - remoteTimer.startedAt) + (remoteTimer.accumulatedSeconds ?? 0) * 1000;
+            if (elapsedMs >= 1000) {
+              const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
+              const d = new Date(endMs);
+              const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              const refTask = (data.tasks as Task[] | undefined)?.find((x) => x.id === remoteTimer.taskId);
+              const recovered: TimeLog = {
+                id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                taskId: remoteTimer.taskId,
+                personId: actor !== "default" ? actor : remoteTimer.personId,
+                workDate,
+                hours,
+                notes: "Cronômetro automático (recuperado ao reabrir)",
+                taskTitle: refTask?.title,
+                projectCode: refTask?.projectCode,
+                sandechCode: refTask?.sandechCode,
+              };
+              setTimeLogs((ls) => [recovered, ...ls]);
+            }
           }
           setActiveTimerState(null);
           writeLocalTimer(null);
+          // Força salvar na nuvem para limpar o activeTimers órfão no banco e evitar re-recuperação
+          skipNextCloudSave.current = false;
+          lastLocalEditAt.current = Date.now();
+          pendingSave.current = true;
         } else {
+          setActiveTimersMap(remoteMap);
           setActiveTimerState(remoteTimer);
           writeLocalTimer(remoteTimer);
         }
