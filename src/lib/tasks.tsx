@@ -4,6 +4,7 @@ import { loadCloudState, saveCloudState, saveCloudStateKeepalive, type ActiveTim
 import type { PlannedEmission, PlannedEmissionInput } from "./plannedEmissions";
 import type { MentionNotification, TaskComment } from "./taskChat";
 import { compareRevisions, extractRevisionFromText, isSameImportedDocument } from "./importRevisions";
+import { mergeCloudPayload } from "./mergeState";
 
 export const STATUSES = ["Elaboração", "Verificação", "Em Aprovação", "Qualidade", "Aprovado"] as const;
 export type Status = string;
@@ -703,6 +704,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const lastLocalEditAt = useRef(0);
   const lastCloudJson = useRef("");
   const lastAppliedRemoteJson = useRef("");
+  const cloudBaseRef = useRef<CloudPlannerPayload | null>(null);
+  const applyRemoteRef = useRef<((d: CloudPlannerPayload) => void) | null>(null);
   const retrySaveTimerRef = useRef<number | null>(null);
   const recoveredTimerKeysRef = useRef<Set<string>>(new Set());
   const markLocalDirty = () => {
@@ -802,17 +805,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     };
 
     let cancelled = false;
+    applyRemoteRef.current = applyRemote;
     loadCloudState().then(({ data, error }) => {
       if (cancelled) return;
       setCloudSyncing(false);
       if (error) return;
       if (data && (Array.isArray(data.tasks) || Array.isArray(data.projects) || Array.isArray(data.companies))) {
         lastCloudJson.current = JSON.stringify(data);
+        cloudBaseRef.current = data;
         applyRemote(data);
         cloudReady.current = true;
       } else {
         cloudReady.current = true;
         lastCloudJson.current = JSON.stringify(initial);
+        cloudBaseRef.current = initial as CloudPlannerPayload;
         void saveCloudState(initial);
       }
     });
@@ -840,6 +846,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (serialized === lastCloudJson.current) return;
         lastCloudJson.current = serialized;
         lastAppliedRemoteJson.current = serialized;
+        cloudBaseRef.current = data;
         applyRemote(data);
       });
     };
@@ -861,6 +868,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         ) return;
         if (ev.data && typeof ev.data === "object") {
           lastAppliedRemoteJson.current = JSON.stringify(ev.data);
+          cloudBaseRef.current = ev.data as CloudPlannerPayload;
           applyRemote(ev.data as CloudPlannerPayload);
         }
       };
@@ -923,35 +931,51 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       retrySaveTimerRef.current = null;
     }
 
-    const executeSave = () => {
+    const executeSave = async () => {
       pendingSave.current = false;
       const editSnapshotAt = lastLocalEditAt.current;
       inFlightSaves.current += 1;
+      const scheduleRetry = (msg: string) => {
+        hasUnsavedChangesRef.current = true;
+        toast.error(msg);
+        retrySaveTimerRef.current = window.setTimeout(() => {
+          retrySaveTimerRef.current = null;
+          void executeSave();
+        }, 2000);
+      };
       try {
-        const bc = new BroadcastChannel("projecthub-sync");
-        bc.postMessage(payload);
-        bc.close();
-      } catch {}
-      void saveCloudState(payload).then(({ error }) => {
-        if (error) {
-          hasUnsavedChangesRef.current = true;
-          toast.error("Falha ao sincronizar alterações com a nuvem. Tentando novamente...");
-          retrySaveTimerRef.current = window.setTimeout(() => {
-            retrySaveTimerRef.current = null;
-            executeSave();
-          }, 2000);
-        } else {
-          lastCloudJson.current = serialized;
-          if (lastLocalEditAt.current <= editSnapshotAt) {
-            hasUnsavedChangesRef.current = false;
-          }
+        // Merge de 3 vias: aplica SOMENTE o que esta sessão alterou por cima da versão atual da nuvem,
+        // para não apagar edições feitas por colegas (ou outras abas) desde o último carregamento.
+        const { data: remote, error: loadErr } = await loadCloudState();
+        if (loadErr) {
+          scheduleRetry("Não foi possível confirmar a versão da nuvem. Tentando salvar novamente...");
+          return;
         }
-      }).finally(() => {
+        const toSave = mergeCloudPayload(cloudBaseRef.current, payload, remote);
+        const { error } = await saveCloudState(toSave);
+        if (error) {
+          scheduleRetry("Falha ao sincronizar alterações com a nuvem. Tentando novamente...");
+          return;
+        }
+        cloudBaseRef.current = toSave;
+        const mergedJson = JSON.stringify(toSave);
+        lastCloudJson.current = mergedJson;
+        try {
+          const bc = new BroadcastChannel("projecthub-sync");
+          bc.postMessage(toSave);
+          bc.close();
+        } catch {}
+        if (lastLocalEditAt.current <= editSnapshotAt) {
+          hasUnsavedChangesRef.current = false;
+          // Traz para a tela o que colegas alteraram e foi mesclado ao salvar.
+          if (mergedJson !== serialized) applyRemoteRef.current?.(toSave);
+        }
+      } finally {
         inFlightSaves.current = Math.max(0, inFlightSaves.current - 1);
-      });
+      }
     };
 
-    const timer = setTimeout(executeSave, 250);
+    const timer = setTimeout(() => { void executeSave(); }, 250);
     return () => {
       clearTimeout(timer);
     };
