@@ -375,4 +375,17 @@
   }
 
   APP.ImportarPlanilha = importarPlanilha;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const btnPlanilha = document.getElementById('btn-importar-planilha-cfg');
+    const inpPlanilha = document.getElementById('input-planilha');
+    if (btnPlanilha && inpPlanilha) {
+      btnPlanilha.addEventListener('click', () => inpPlanilha.click());
+      inpPlanilha.addEventListener('change', (e) => {
+        const f = e.target && e.target.files && e.target.files[0];
+        if (f) void importarPlanilha(f);
+        e.target.value = '';
+      });
+    }
+  });
 })(window);

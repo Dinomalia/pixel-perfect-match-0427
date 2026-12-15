@@ -46,7 +46,8 @@
   /* Colunas do banco (snake_case) — batem 1:1 com o schema do sistema. */
   const COLUNAS = [
     'id_unico', 'cliente', 'projeto', 'equipamento_tag', 'fase', 'fornecedor',
-    'rodada_revisao', 'tipo_documento', 'data_recebimento', 'data_envio',
+    'rodada_revisao', 'tipo_documento', 'grd', 'data_recebimento', 'data_envio',
+    'sem_data', 'remessa_id',
     'data_inicio_pausa', 'data_fim_pausa', 'justificativa_pausa',
     'status_atual', 'disciplinas', 'pausas', 'criado_em', 'atualizado_em'
   ];
@@ -64,6 +65,7 @@
       ? registro.disciplinas
       : {};
     linha.pausas = Array.isArray(registro.pausas) ? registro.pausas : [];
+    linha.sem_data = registro.sem_data === true;
     return linha;
   }
 

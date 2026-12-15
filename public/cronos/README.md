@@ -1,4 +1,4 @@
-# iN Supplier — Plataforma de Suprimentos
+# Cronos — Plataforma de Suprimentos
 
 Aplicação web de página única (SPA) para controlar o tempo gasto por
 **Engenharia**, **Fornecedores** e **Cliente** durante a aprovação de
@@ -37,7 +37,7 @@ menos os gráficos, e o dashboard avisa. Para deixar 100% offline:
 ## Estrutura
 
 ```
-iN Supplier/
+Cronos/
 ├── index.html               Estrutura das 3 abas, modais e datalists
 ├── assets/
 │   └── SANDECH-iN-Logo.png  Logo da marca (traço branco sobre transparência)
@@ -57,7 +57,8 @@ iN Supplier/
 │   ├── table.js             Aba 2 — Dados Brutos
 │   ├── dashboard.js         Aba 3 — Dashboard Gerencial
 │   ├── seed.js              Massa de dados de exemplo
-│   ├── app.js               Bootstrap, configurações, import/export
+│   ├── importar.js          Importação de cadastros (JSON ou CSV), com prévia
+│   ├── app.js               Bootstrap, configurações, exportação do backup
 │   └── supabase-adapter.js  OPCIONAL — troca localStorage por Postgres
 ├── supabase-schema.sql      Schema, índices, RLS e views para o Supabase
 └── README.md
@@ -88,6 +89,41 @@ planejado). O backup JSON leva as duas. Um backup gerado antes da Lista de
 Documentos não tem o campo `lista_documentos`, e nesse caso a importação
 **preserva** a lista atual em vez de apagá-la — um arquivo que nem conhecia o
 conceito não deveria poder destruí-lo.
+
+### Importar cadastros
+
+Serve para quem trabalhou no próprio PC trazer os processos para cá. O botão
+**Importar** está em **Dados Brutos** e em **Configurações → Dados**.
+
+1. No computador de origem: **Configurações → Dados → Exportar JSON**.
+2. Aqui: **Importar**, escolher o arquivo, conferir o resumo e confirmar.
+
+Nada é gravado antes da confirmação. Há dois modos:
+
+| Modo | O que faz |
+|---|---|
+| **Somar** (padrão) | acrescenta o que falta e não apaga nada |
+| **Substituir tudo** | troca a base inteira pelo arquivo (restaurar backup); só com JSON e com confirmação |
+
+No modo **Somar**, cada registro do arquivo é comparado com a base:
+
+| Situação | Resultado |
+|---|---|
+| Não existe aqui | entra |
+| Igual ao daqui | ignorado — importar o mesmo arquivo duas vezes não duplica nada |
+| Existe aqui, e o do arquivo é mais recente | atualizado (dá para desmarcar) |
+| Existe aqui, e o daqui é mais recente | o daqui fica |
+| Mesma rodada cadastrada nos dois lugares | não entra de novo |
+| Inválido | não entra, e é listado com o motivo |
+
+**Prefira o JSON.** O CSV também é aceito, mas leva só os registros filtrados na
+grade e não leva a Lista de Documentos nem o status de cada documento. Backups
+gerados quando o sistema ainda tinha o nome antigo continuam sendo lidos. As
+configurações do arquivo (prazos, feriados) só são aplicadas em *Substituir
+tudo*.
+
+> Importar preenche a base **deste navegador**. Enquanto o Supabase não estiver
+> ativado, cada pessoa que abre o site tem a própria base.
 
 O `Store` usa o padrão *adapter* com API assíncrona, então trocar o backend não
 exige mexer na interface. Para migrar para Postgres hospedado, siga as
@@ -433,6 +469,24 @@ Onde ela aparece:
 > grade, inclusive a de um documento só. Antes elas saíam como linha comum, o
 > que economizava um clique mas escondia a identidade de algumas entregas.
 
+### Rodada sem data — o cadastro retroativo da ADF
+
+Em ADF a gestão dos documentos importa mais que o SLA. Para registrar uma
+rodada que já passou sem inventar datas, marque **“Cadastrar esta rodada sem
+data”** no formulário. A opção não existe em PATEC, onde a data é obrigatória.
+
+A rodada sem data:
+
+- aparece no histórico, na sequência de revisões e na Lista de Documentos;
+- conta como **já concluída**: o documento passa para o outro lado;
+- **não** entra no SLA, nos prazos, nos alertas nem no gráfico de gargalos, e
+  não dá início ao ciclo de 60 dias;
+- não tem pausas nem rateio de disciplinas, porque não há duração para dividir.
+
+A posição na linha do tempo vem da **revisão**: ela fica antes da primeira
+rodada datada de revisão igual ou maior. Se a data aparecer depois, edite a
+rodada, desmarque a opção e preencha — ela passa a contar normalmente.
+
 ### O tempo é da REMESSA, não do documento
 
 Um pacote de 3 documentos que ficou 45 dias com a Engenharia consumiu
@@ -714,7 +768,8 @@ individuais, com as colunas de SLA e as ações de sempre. Há um botão para
 expandir ou recolher todas de uma vez, e o agrupamento pode ser desligado no
 interruptor ao lado do seletor de fase.
 
-> A remessa é **derivada, não gravada**. Nenhum campo novo entrou no registro,
+> A remessa é **derivada, não gravada** (a única exceção é a rodada sem data,
+> que guarda um `remessa_id` por não ter datas que a identifiquem),
 > então registros antigos e registros lançados um a um se agrupam do mesmo
 > jeito, sem migração. Remessas de um documento só entram como linha normal —
 > não há o que dobrar.

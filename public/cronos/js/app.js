@@ -1,6 +1,7 @@
 /* =============================================================================
  * app.js — Bootstrap da aplicação.
- *   Ordem de inicialização, modal de configurações, import/export e seed.
+ *   Ordem de inicialização, modal de configurações, exportação e seed.
+ *   A importação vive em importar.js.
  * =========================================================================== */
 (function (global) {
   'use strict';
@@ -47,7 +48,8 @@
       APP.Store.cache().length + ' registros' +
       (nLD ? ' · ' + nLD + ' documentos planejados (ADF)' : '') +
       ' · ' + usoKb + ' KB usados. ' +
-      'Os dados ficam somente neste navegador — exporte o JSON com frequência.';
+      'Os dados ficam somente neste navegador — exporte o JSON com frequência. ' +
+      'Para levá-los a outro computador, exporte aqui e use “Importar cadastros” lá.';
 
     UI.abrirModal('modal-config');
   }
@@ -122,17 +124,18 @@
   }
 
   /* =====================================================================
-   * Import / export / seed
+   * Exportação / seed
    * =================================================================== */
 
   function exportarJSON() {
     const ld = APP.ListaDocs.cache();
     const pacote = {
-      aplicacao: 'CRONOS',
+      aplicacao: 'Cronos',
       /* v2 acrescentou `lista_documentos`. A chave `registros` não mudou, então
          um backup v2 continua sendo lido por qualquer versão anterior — ela
-         apenas ignora o campo novo. */
-      versao: 2,
+         apenas ignora o campo novo.
+         v3 acrescentou `sem_data` e `remessa_id` aos registros de ADF. */
+      versao: 3,
       exportado_em: new Date().toISOString(),
       configuracoes: APP.Settings.get(),
       registros: APP.Store.cache(),
@@ -142,60 +145,6 @@
       JSON.stringify(pacote, null, 2), 'application/json');
     UI.toast('Backup exportado',
       APP.Store.cache().length + ' registros · ' + ld.length + ' documentos planejados.', 'ok');
-  }
-
-  async function importarJSON(arquivo) {
-    let texto;
-    try {
-      texto = await arquivo.text();
-    } catch (e) {
-      UI.toast('Falha ao ler o arquivo', e.message, 'erro');
-      return;
-    }
-
-    let dados;
-    try {
-      dados = JSON.parse(texto);
-    } catch (e) {
-      UI.toast('JSON inválido', 'O arquivo não pôde ser interpretado.', 'erro');
-      return;
-    }
-
-    const registros = Array.isArray(dados) ? dados : dados.registros;
-    if (!Array.isArray(registros)) {
-      UI.toast('Formato não reconhecido',
-        'Esperado um array de registros ou um backup exportado por este sistema.', 'erro');
-      return;
-    }
-
-    /* Backups anteriores à Lista de Documentos não têm o campo. Nesse caso a
-       LD atual é PRESERVADA — apagá-la seria uma perda silenciosa causada por
-       um arquivo que nem conhecia o conceito. */
-    const temLD = Array.isArray(dados.lista_documentos);
-
-    const ok = await UI.confirmar(
-      'Importar ' + registros.length + ' registros' +
-      (temLD ? ' e ' + dados.lista_documentos.length + ' documentos planejados' : '') +
-      '? Isso SUBSTITUI toda a base atual (' + APP.Store.cache().length + ' registros' +
-      (temLD ? ', ' + APP.ListaDocs.cache().length + ' documentos planejados' : '') +
-      '). Exporte um backup antes se precisar.',
-      'Substituir base'
-    );
-    if (!ok) return;
-
-    try {
-      await APP.Store.substituirTudo(registros);
-      if (temLD) await APP.ListaDocs.substituirTudo(dados.lista_documentos);
-      if (dados.configuracoes) APP.Settings.salvar(dados.configuracoes);
-      UI.fecharModal('modal-config');
-      UI.toast('Importação concluída',
-        registros.length + ' registros carregados' +
-        (temLD ? ' · ' + dados.lista_documentos.length + ' documentos planejados' : '') + '.',
-        'ok');
-      recalcularTudo();
-    } catch (e) {
-      UI.toast('Falha na importação', e.message, 'erro');
-    }
   }
 
   async function carregarSeed() {
@@ -279,30 +228,13 @@
     $('#btn-config').addEventListener('click', abrirConfig);
     $('#btn-salvar-config').addEventListener('click', salvarConfig);
     $('#btn-exportar-json').addEventListener('click', exportarJSON);
-    $('#btn-importar-json').addEventListener('click', () => $('#input-json').click());
-    $('#input-json').addEventListener('change', function () {
-      if (this.files && this.files[0]) importarJSON(this.files[0]);
-      this.value = '';
-    });
-    const btnPlanilha = $('#btn-importar-planilha');
-    if (btnPlanilha) btnPlanilha.addEventListener('click', () => $('#input-planilha').click());
-    const btnPlanilhaCfg = $('#btn-importar-planilha-cfg');
-    if (btnPlanilhaCfg) btnPlanilhaCfg.addEventListener('click', () => $('#input-planilha').click());
-    const inputPlanilha = $('#input-planilha');
-    if (inputPlanilha) {
-      inputPlanilha.addEventListener('change', function () {
-        if (this.files && this.files[0] && APP.ImportarPlanilha) {
-          APP.ImportarPlanilha(this.files[0]);
-        }
-        this.value = '';
-      });
-    }
+    APP.Importar.init({ aoConcluir: recalcularTudo });
     $('#btn-seed').addEventListener('click', carregarSeed);
     $('#btn-zerar').addEventListener('click', zerarBase);
 
     /* 6. Aviso quando o Chart.js não carregou (sem internet). */
     if (typeof global.Chart === 'undefined') {
-      console.warn('[CRONOS] Chart.js não carregou — os gráficos ficarão indisponíveis.');
+      console.warn('[Cronos] Chart.js não carregou — os gráficos ficarão indisponíveis.');
     }
 
     /* 7. Primeira visita: oferece a massa de exemplo. */

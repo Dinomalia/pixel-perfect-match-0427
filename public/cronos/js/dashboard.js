@@ -1303,7 +1303,9 @@
               : '<span class="chip chip--muted">Não enviado</span>'))) + '</td>' +
         '<td>' + (a.desde ? D.toBR(a.desde) : '<span class="cel-vazio">—</span>') +
           (a.origem
-            ? '<br><small class="muted">' + (a.origem === 'apos-devolucao'
+            ? '<br><small class="muted">' + (a.origem === 'sem-data'
+              ? 'rodada sem data'
+              : a.origem === 'apos-devolucao'
               ? 'devolvido por ' + esc(String(a.statusPeriodoAnterior || '')
                 .replace('Com ', '').replace('Aguardando ', '') || 'quem estava com ele')
               : 'período em aberto') + '</small>'
@@ -1381,6 +1383,7 @@
         : 'Aguardando certificação';
     }
     if (!a.enviado) return a.acao;
+    if (a.origem === 'sem-data') return a.acao + ' · sem prazo';
     if (a.situacao === 'sem-prazo') return a.acao;
     if (a.diasRestantes === null) return 'Sem data de referência';
     if (a.diasRestantes < 0) return a.acao + ' · atrasado há ' + D.fmtDias(a.diasAtraso);
@@ -1462,7 +1465,9 @@
         /* Deixa explícito POR QUE a responsabilidade é de quem é — foi
            justamente aqui que o conceito antigo confundia. */
         '<td>' + (a.desde ? D.toBR(a.desde) : '—') +
-          '<br><small class="muted">' + (a.origem === 'apos-devolucao'
+          '<br><small class="muted">' + (a.origem === 'sem-data'
+            ? 'rodada sem data'
+            : a.origem === 'apos-devolucao'
             ? 'devolvido por ' + esc(a.statusPeriodoAnterior.replace('Com ', '').replace('Aguardando ', ''))
             : 'período em aberto') + '</small></td>' +
         '<td>' + (a.dataLimite

@@ -122,6 +122,11 @@
    * e ordenar(), multiplicando por `mult`.
    */
   function compararCronologico(a, b) {
+    /* Duas rodadas sem data: a revisão é a única ordem que existe. */
+    if (!a.data_recebimento && !b.data_recebimento) {
+      const rev = APP.Engine.compararRevisao(a, b);
+      if (rev) return rev;
+    }
     const ini = (a.data_recebimento || '').localeCompare(b.data_recebimento || '');
     if (ini) return ini;
     /* Periodo em aberto (sem fim) e o mais recente daquele dia, entao fica
@@ -197,6 +202,9 @@
    * até hoje), então mostramos "—" em vez de um zero que pareceria um erro.
    */
   function celSla(r, valor, classe) {
+    if (r._semData) {
+      return '<td class="num cel-vazio" title="Rodada cadastrada sem data — não entra no SLA">—</td>';
+    }
     if (r._periodoAberto) {
       return '<td class="num cel-vazio" title="Período em aberto — informe a data final para que ele entre no SLA">—</td>';
     }
@@ -223,7 +231,8 @@
     const r = g.primeiro;
     const aberto = remessasAbertas.has(g.chave);
     const n = g.registros.length;
-    const atrasado = r._ciclo && r._ciclo.emAtraso && !r._ciclo.concluido;
+    /* O prazo é do ciclo, mas numa rodada antiga sem data ele só polui. */
+    const atrasado = r._ciclo && r._ciclo.emAtraso && !r._ciclo.concluido && !r._semData;
 
     const docs = g.registros
       .slice()
@@ -233,10 +242,11 @@
         '<b>' + esc(x.rodada_revisao || '—') + '</b></span>')
       .join('');
 
-    const periodo = (r.data_recebimento ? D.toBR(r.data_recebimento) : '—') +
-      ' → ' + (r.data_envio
-        ? D.toBR(r.data_envio)
-        : '<span class="cel-vazio">em aberto</span>');
+    const periodo = r._semData ? 'Sem data'
+      : (r.data_recebimento ? D.toBR(r.data_recebimento) : '—') +
+        ' → ' + (r.data_envio
+          ? D.toBR(r.data_envio)
+          : '<span class="cel-vazio">em aberto</span>');
 
     return '<tr class="remessa' + (aberto ? ' is-aberta' : '') +
         (atrasado ? ' is-atrasado' : '') + '" data-grupo="' + esc(g.chave) + '">' +
@@ -261,7 +271,7 @@
             '<span>' + periodo + '</span>' +
             /* "da remessa", não "por documento": o pacote inteiro consumiu
                este intervalo uma vez só. */
-            '<span class="muted">' + (r._periodoAberto
+            '<span class="muted">' + (r._periodoAberto || r._semData
               ? 'não entra no SLA'
               : D.fmtDias(r._duracaoPeriodo) + ' — SLA da remessa') + '</span>' +
           '</div>' +
@@ -269,7 +279,7 @@
             UI.chipStatus(r.status_atual) +
             '<span class="chip chip--muted">' + n +
               (n === 1 ? ' documento' : ' documentos') + '</span>' +
-            UI.chipPrazo(r._ciclo) +
+            (r._semData ? '' : UI.chipPrazo(r._ciclo)) +
           '</div>' +
           '<div class="row-actions remessa__acoes">' +
             botaoAddDoc(r.id_unico) +
@@ -299,7 +309,7 @@
   }
 
   function linhaRegistro(r, filhaDe) {
-    const atrasado = r._ciclo && r._ciclo.emAtraso && !r._ciclo.concluido;
+    const atrasado = r._ciclo && r._ciclo.emAtraso && !r._ciclo.concluido && !r._semData;
     const classes = [];
     if (atrasado) classes.push('is-atrasado');
     if (r._periodoAberto) classes.push('is-aberto');
@@ -333,7 +343,7 @@
         (r.grd ? '<td class="cel-grd">' + esc(r.grd) + '</td>' : '<td class="cel-vazio">—</td>') +
         (r.tipo_documento ? '<td>' + esc(r.tipo_documento) + '</td>' : '<td class="cel-vazio">—</td>') +
         '<td>' + esc(r.rodada_revisao) + '</td>' +
-        celData(r.data_recebimento) +
+        (r._semData ? '<td class="cel-vazio">sem data</td>' : celData(r.data_recebimento)) +
         celData(r.data_envio) +
         celPausaIni(r) +
         celPausaFim(r) +
@@ -343,7 +353,8 @@
         celSla(r, r._bloqueio || 0, (r._bloqueio > 0 ? 'cel-bloq' : '')) +
         celSla(r, r._slaTotal, 'cel-strong') +
         '<td>' + UI.chipStatus(r.status_atual) + '</td>' +
-        '<td>' + UI.chipPrazo(r._ciclo) + '</td>' +
+        (r._semData ? '<td class="cel-vazio">—</td>'
+          : '<td>' + UI.chipPrazo(r._ciclo) + '</td>') +
       '</tr>';
   }
 
@@ -425,11 +436,11 @@
       '</div>' +
 
       '<div class="detalhe-sec"><h4>Período de referência</h4><div class="detalhe-grid">' +
-        item('Início do período', D.toBR(r.data_recebimento)) +
-        item('Fim do período', r.data_envio
+        item('Início do período', r._semData ? 'Sem data' : D.toBR(r.data_recebimento)) +
+        item('Fim do período', r._semData ? 'Sem data' : r.data_envio
           ? D.toBR(r.data_envio)
           : '<span style="color:var(--warn)">Em aberto</span>') +
-        item('Duração', r._periodoAberto
+        item('Duração', r._periodoAberto || r._semData
           ? '<small class="muted">não contabilizada</small>'
           : r._duracaoPeriodo + ' ' + D.unidade()) +
         item('Responsável no período', UI.chipStatus(r.status_atual)) +
@@ -527,11 +538,9 @@
    * Exportação CSV
    * =================================================================== */
 
-  function escapeCSVCell(value) {
-    const text = value === null || value === undefined ? '' : String(value);
-    // Quotes alone do not prevent Excel from interpreting imported text as formulas.
-    // Include leading whitespace/control characters, which spreadsheets may ignore.
-    const safe = /^[\s\u0000-\u001f\u007f]*[=+\-@]/u.test(text) ? "'" + text : text;
+  function escapeCSVCell(v) {
+    const raw = v === null || v === undefined ? '' : String(v);
+    const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(raw) ? "'" + raw : raw;
     return '"' + safe.replace(/"/g, '""') + '"';
   }
 
@@ -550,7 +559,9 @@
       'SLA Engenharia (' + u + ')', 'SLA Fornecedor (' + u + ')',
       'Tempo Cliente (' + u + ')', 'Bloqueado (' + u + ')', 'SLA Total (' + u + ')',
       'Disciplinas', 'Nao Alocado (' + u + ')',
-      'Inicio do Ciclo', 'Previsao 60d', 'Situacao do Prazo'
+      'Inicio do Ciclo', 'Previsao 60d', 'Situacao do Prazo',
+      /* No fim, para não deslocar as colunas de planilhas já montadas. */
+      'Rodada sem Data', 'ID da Remessa sem Data'
     ];
 
     /* Todas as pausas em tres colunas legiveis no Excel. */
@@ -577,7 +588,7 @@
       /* Sem esta coluna, um SOMA() no Excel contaria a remessa de ADF uma vez
          por documento — o mesmo erro que o dashboard deixou de cometer. */
       r._qtdNaRemessa || 1, r._portadorDaRemessa === false ? 'NAO' : 'SIM',
-      r._periodoAberto ? '' : r._duracaoPeriodo, r._periodoAberto ? 'SIM' : 'NAO',
+      r._periodoAberto || r._semData ? '' : r._duracaoPeriodo, r._periodoAberto ? 'SIM' : 'NAO',
       r._slaEngenharia, r._slaFornecedor, r._tempoPausa, r._bloqueio || 0, r._slaTotal,
       Object.keys(r.disciplinas || {})
         .sort((a, b) => r.disciplinas[b] - r.disciplinas[a])
@@ -586,7 +597,8 @@
       r._aceitaDisciplinas ? r._disciplinasNaoAlocado : '',
       r._ciclo && r._ciclo.dataInicio ? D.toBR(r._ciclo.dataInicio) : '',
       r._ciclo && r._ciclo.dataPrevisao ? D.toBR(r._ciclo.dataPrevisao) : '',
-      r._ciclo ? r._ciclo.situacaoTexto : ''
+      r._ciclo ? r._ciclo.situacaoTexto : '',
+      r._semData ? 'SIM' : 'NAO', r._semData ? r.remessa_id : ''
     ].map(escapar).join(';'));
 
     /* BOM + separador ";" => abre corretamente no Excel pt-BR. */

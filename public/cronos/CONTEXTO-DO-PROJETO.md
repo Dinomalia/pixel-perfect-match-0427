@@ -1,4 +1,4 @@
-# iN Supplier — Contexto do Projeto
+# Cronos — Contexto do Projeto
 
 > **Para que serve este arquivo:** dar a qualquer pessoa (ou a uma nova sessão
 > de IA) todo o contexto necessário para continuar o projeto sem precisar
@@ -8,7 +8,7 @@
 > O `README.md` explica **como o sistema funciona**. Este arquivo explica
 > **como chegamos aqui** e **o que não pode ser quebrado**.
 >
-> Última atualização: setembro/2026 · Fase **PATEC concluída** ·
+> Última atualização: dezembro/2026 · Fase **PATEC concluída** ·
 > Frente **ADF em andamento** (remessa multi-documento, Lista de Documentos e
 > ciclo de vida do documento entregues — ver §15)
 
@@ -36,7 +36,7 @@ hash quais arquivos realmente mudaram.
 
 ## 2. O que é o produto
 
-**iN Supplier** — plataforma de suprimentos da SANDECH Engenharia. Hoje ela
+**Cronos** — plataforma de suprimentos da SANDECH Engenharia. Hoje ela
 mede o tempo gasto por **Engenharia**, **Fornecedor** e **Cliente** na
 elaboração e análise de documentação técnica, nas fases **PATEC** e **ADF**.
 
@@ -79,8 +79,10 @@ creditados ao fornecedor.
   tipo_documento,      // UPPERCASE — só existe na fase ADF
   grd,                 // UPPERCASE — Guia de Remessa; só ADF; nomeia a remessa
   fase,                // 'PATEC' | 'ADF'
-  data_recebimento,    // INÍCIO do período (obrigatório)
+  data_recebimento,    // INÍCIO do período (obrigatório, salvo sem_data)
   data_envio,          // FIM do período (vazio = período em aberto)
+  sem_data,            // true = rodada retroativa sem data; só ADF (§15, 15)
+  remessa_id,          // preenchido SÓ quando sem_data; identifica o envelope
   status_atual,        // quem esteve com o documento NESTE período
   disciplinas,         // { 'MECANICA': 5, 'ELETRICA': 2 }  — rateio da Engenharia
   pausas,              // [{ inicio, fim, tipo, justificativa }]
@@ -405,7 +407,7 @@ Sobreposição e pausa fora do período são **erro duro**.
 ## 10. Arquitetura e arquivos
 
 ```
-iN Supplier/
+Cronos/
 ├── index.html                  3 abas, modais, datalists
 ├── CONTEXTO-DO-PROJETO.md      ← este arquivo
 ├── README.md                   Como o sistema funciona (manual)
@@ -425,14 +427,15 @@ iN Supplier/
 │   ├── table.js                Aba 2 — Dados Brutos
 │   ├── dashboard.js            Aba 3 — Dashboard
 │   ├── seed.js                 Massa de exemplo
-│   ├── app.js                  Bootstrap, config, import/export
+│   ├── importar.js             Importação (JSON/CSV): analisa, mostra, grava
+│   ├── app.js                  Bootstrap, config, exportação do backup
 │   └── supabase-adapter.js     OPCIONAL — Postgres hospedado
 └── supabase-schema.sql         Schema, constraints, RLS, views
 ```
 
 **Ordem de carga dos scripts importa** (namespace global `window.APP`):
 `config → date-utils → store → engine → ui-core → disciplinas → pausas →
-lista-docs → documentos → form → table → dashboard → seed → app`
+lista-docs → documentos → form → table → dashboard → seed → importar → app`
 
 ### APIs internas
 
@@ -441,14 +444,15 @@ APP.Engine = { processar, agregar, tempos, lerPausas, tipoPausaValido,
                pausaEhBloqueio, creditaEngenharia, somarDisciplinas,
                proximoResponsavel, proximaRevisao, usarStatusDocumentos,
                chaveCadeia, chaveCiclo, chaveRemessa, registrosParaSoma,
-               rotuloCadeia, ordenarRodadas }
+               rotuloCadeia, ordenarRodadas, ordenarCadeia,
+               compararRevisao, semData }
 
 APP.DateUtils = { parse, toISO, toBR, hoje, diasCorridos, addDiasCorridos,
                   diasUteis, addDiasUteis, dias, unidade, tipoContagemAtual,
                   domingoDePascoa, configurar, fmtDias, ... }
 
 APP.Store  = { init, listar, obter, criar, criarVarios, atualizar,
-               atualizarVarios, remover,
+               atualizarVarios, remover, mesclar,
                substituirTudo, limparTudo, normalizar, validar, usarAdapter }
 APP.Form   = { init, carregar, novaRodadaDe, novaRemessaDe,
                adicionarDocumentoNaRemessa, definirModo, limpar,
@@ -461,11 +465,13 @@ APP.Documentos = { criar }
 APP.ListaDocs = { init, cache, listar, porEscopo, escopos, adicionarVarios,
                   provedorDeStatus, statusDoDocumento, emTramitacao,
                   emCertificacaoStatus, foraDasRodadas,
-                  atualizar, remover, removerEscopo, substituirTudo, limparTudo,
+                  atualizar, remover, removerEscopo, mesclar,
+                  substituirTudo, limparTudo,
                   onChange, usarAdapter, chaveEscopo, rotuloEscopo,
                   chaveCadeiaDoItem, statusDoDocumento, foraDasRodadas,
                   normalizarItem, parsear, consolidar,
                   SITUACAO, STATUS_LD, STATUS_LD_LISTA }
+APP.Importar = { init, abrir, lerArquivo, analisar }   // analisar não grava
 ```
 
 ### Campos calculados (prefixo `_`, nunca persistidos)
@@ -580,6 +586,18 @@ Toda alteração deve reverificar:
 - Coluna **Desde** atribui a devolução a quem devolveu (não a quem recebeu)
 - Apagar a LD **não** altera nenhum registro
 - Importar backup v1 (sem `lista_documentos`) **preserva** a LD
+- **Base sem nenhuma rodada sem data dá exatamente os mesmos números** de antes
+  do marco 19
+- `sem_data` só existe em ADF; em PATEC a opção some e a data é obrigatória
+- Rodada sem data: SLA zero, sem alerta, prazo, gargalo nem início de ciclo; a
+  bola passa para o outro lado
+- Duas remessas sem data da mesma cadeia **não** se fundem; excluir uma não
+  toca na outra
+- Dar data a uma rodada sem data apaga `remessa_id` e ela volta a contar
+- Importar o mesmo arquivo duas vezes: na segunda, "Nada a importar"
+- Importar (Somar) nunca apaga, nunca troca registro mais novo por mais antigo
+  e não mexe nas configurações
+- Exportar CSV e reimportar: nenhuma diferença
 
 ### Armadilhas conhecidas de ferramental
 
@@ -606,6 +624,16 @@ para Postgres hospedado, com as regras de negócio replicadas como constraints
 e duas políticas de RLS (usar a **Opção B**, só autenticados).
 
 Backup: **Configurações → Dados → Exportar JSON**.
+
+**Importação** (`js/importar.js`): analisa o arquivo, mostra o que vai acontecer
+e só grava na confirmação. O padrão é **somar**; substituir a base inteira é
+opção à parte, com confirmação. Antes do marco 19, "Importar JSON" sempre
+substituía tudo — não voltar a isso: apagaria o trabalho de quem recebe.
+- A comparação é por `id_unico`; a mesma rodada com outro ID é tratada como
+  repetida. `atualizado_em` decide o conflito, por isso é **preservado** na
+  importação (registros e LD).
+- O CSV é lido pelo **nome** das colunas. Colunas novas entram no fim da
+  exportação; renomear uma existente quebra a leitura de arquivos antigos.
 
 ---
 
@@ -652,6 +680,7 @@ Backup: **Configurações → Dados → Exportar JSON**.
 | 16 | **Ciclo de vida do documento** ⭐ | Aprovar deixou de ser um responsável de período (que desmembrava a remessa e sequestrava o tempo para a Engenharia) e virou o `status` da LD: Para aprovação → Aprovado → Certificado. Aprovado e certificado saem do relógio de 7 dias; o ciclo de ADF passou a fechar com todos certificados. O motor recebe o ciclo de vida por injeção. |
 | 17 | **A remessa é o envelope, inteira** | Pausas passaram a valer para todos os documentos do pacote (união na leitura, materialização na escrita); editar um documento abre a remessa inteira; os irmãos deixaram de ter fonte destacada — nenhum é "o principal". Aprovado/certificado saiu do gráfico de gargalos e "Status atual" saiu do cartão de prazo em ADF. |
 | 18 | **GRD e status ampliados** | A remessa ganhou nome (GRD), que entra na chave dela e permite distinguir duas guias do mesmo dia; grade, filtro, CSV e painel passaram a mostrá-la, e toda remessa passou a ter cabeçalho. Status da LD foram a seis, com RECUSADO e APROVADO COM COMENTARIOS. |
+| 19 | **Cronos, rodada sem data e importação** | O produto passou a se chamar **Cronos** (chaves do banco **não** mudaram). Em ADF a rodada pode ser cadastrada sem data, para lançamentos retroativos. Importação que soma à base em vez de substituí-la, por JSON ou CSV. O adapter do Supabase passou a gravar `grd`, que faltava; o schema mudou junto e **ainda não foi executado em um banco real**. |
 
 ⭐ = mudanças conceituais que redefiniram o modelo.
 
@@ -914,6 +943,20 @@ tempo; o rótulo único mostrava o status de um documento arbitrário como se
 fosse o do processo. "Rodadas no ciclo" virou "Remessas no ciclo" — a unidade
 que o SLA realmente soma.
 
+**15. Rodada sem data é fato passado, não período em aberto.** Em ADF a gestão
+do documento importa mais que o SLA, e exigir data no cadastro retroativo
+enchia a base de datas inventadas. Consequências:
+
+- `data_recebimento` vazio só é válido com `sem_data: true`. Falta de data sem a
+  marca continua sendo erro — é ela que distingue decisão de esquecimento.
+- Conta como concluída: `proximoResponsavel` passa a bola. Como não há data de
+  devolução, também não há prazo (`origem = 'sem-data'`).
+- `ordenarCadeia` a posiciona pela **revisão**, antes da primeira rodada datada
+  de revisão igual ou maior. Só é a última se a revisão dela for a maior.
+- **`remessa_id` é a exceção à regra "a remessa é derivada".** A chave da
+  remessa vem das datas; sem elas, todas as entregas sem data do mesmo
+  fornecedor virariam um envelope só. Rodada datada nunca tem `remessa_id`.
+
 ### Perguntas ainda em aberto
 
 1. **O prazo de rodada da ADF é mesmo 7 dias?** Segue 7 por herança do PATEC.
@@ -939,7 +982,7 @@ que o SLA realmente soma.
 
 Sugestão de primeira mensagem:
 
-> Estou continuando o projeto **iN Supplier** (pasta `Dash Board`). Leia
+> Estou continuando o projeto **Cronos** (pasta `Cronos`). Leia
 > `CONTEXTO-DO-PROJETO.md` antes de qualquer coisa — ele tem o modelo, as
 > decisões e as regras que não podem ser quebradas. Hoje quero trabalhar a
 > frente **ADF** (ver §15). **Não apague meu banco de dados** — são duas

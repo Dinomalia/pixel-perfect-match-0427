@@ -67,6 +67,18 @@
     return (v === null || v === undefined ? '' : String(v)).trim().toUpperCase();
   }
 
+  /**
+   * Rodada de ADF cadastrada SEM DATA, por escolha do usuário.
+   *
+   * Em ADF o histórico do documento (que revisões existiram, em que guia
+   * vieram) vale mais que o SLA. Uma rodada antiga, cuja data ninguém sabe
+   * mais, entra no histórico e na sequência de revisões — e em mais nada: não
+   * gera tempo, prazo de rodada, gargalo nem início de ciclo.
+   */
+  function semData(r) {
+    return !!(r && r.sem_data && up(r.fase) === 'ADF' && !r.data_recebimento);
+  }
+
   /* =====================================================================
    * Chaves de agrupamento
    * =================================================================== */
@@ -104,6 +116,16 @@
    * =================================================================== */
   function chaveRemessa(r) {
     if (up(r.fase) !== 'ADF') return 'ID' + SEP + (r.id_unico || '');
+    /* Rodada SEM DATA: não há data de onde derivar a entrega. Pela chave
+       comum, todas as rodadas sem data de um pacote (REV 0, REV A, REV B...)
+       cairiam na MESMA remessa — editar ou excluir uma atingiria todas. Por
+       isso ela carrega um identificador próprio, gravado ao salvar. */
+    if (semData(r)) {
+      return [
+        up(r.cliente), up(r.projeto), up(r.equipamento_tag), up(r.fornecedor), 'ADF',
+        'SEM-DATA', r.remessa_id || r.id_unico || '', statusParaRemessa(r), up(r.grd)
+      ].join(SEP);
+    }
     return [
       up(r.cliente), up(r.projeto), up(r.equipamento_tag), up(r.fornecedor), 'ADF',
       r.data_recebimento || '', r.data_envio || '', statusParaRemessa(r),
@@ -257,13 +279,28 @@
     return up(r.fase) === 'ADF' && r.tipo_documento ? base + ' · ' + r.tipo_documento : base;
   }
 
-  /** Ordenação cronológica das rodadas dentro de uma cadeia. */
+  /** Compara revisões em ordem natural: REV 2 < REV 10, REV 0 < REV A < REV B. */
+  function compararRevisao(a, b) {
+    const limpa = (r) => up(r.rodada_revisao).replace(/^REV(ISAO|ISÃO)?[\s.:-]*/, '');
+    return limpa(a).localeCompare(limpa(b), 'pt-BR', { numeric: true });
+  }
+
+  /** Ordenação cronológica das rodadas.
+   *
+   * Rodada sem data vem ANTES das datadas: ela é cadastro retroativo. Se fosse
+   * para o fim viraria "a mais recente" e mudaria a situação atual do
+   * documento. Dentro de uma cadeia use `ordenarCadeia`, que ainda a encaixa
+   * pela revisão. */
   function ordenarRodadas(a, b) {
     const da = D.parse(a.data_recebimento);
     const db = D.parse(b.data_recebimento);
     if (da && db && +da !== +db) return da - db;
-    if (da && !db) return -1;
-    if (!da && db) return 1;
+    if (da && !db) return 1;
+    if (!da && db) return -1;
+    if (!da && !db) {
+      const rev = compararRevisao(a, b);
+      if (rev) return rev;
+    }
     /* Mesmo inicio: quem termina antes vem antes. Periodo em aberto (sem fim)
        e o mais recente daquele dia, entao vai por ultimo. */
     const fa = a.data_envio || '9999-12-31';
@@ -271,6 +308,35 @@
     if (fa !== fb) return fa.localeCompare(fb);
     // Empate total: a data de criação garante uma ordem estável.
     return String(a.criado_em || '').localeCompare(String(b.criado_em || ''));
+  }
+
+  /**
+   * Ordena as rodadas de UMA cadeia (um documento). Muda o array recebido.
+   *
+   * As datadas seguem o calendário, como sempre. As sem data se encaixam pela
+   * REVISÃO: entram antes da primeira datada de revisão igual ou maior. Assim
+   * a REV A retroativa fica antes da REV B datada, e uma REV C sem data,
+   * lançada depois da REV B, é de fato a última rodada do documento.
+   *
+   * Não dá para fazer isso num comparador par a par: misturar "por data" com
+   * "por revisão" não é transitivo e o resultado dependeria da ordem inicial.
+   */
+  function ordenarCadeia(lista) {
+    const datadas = lista.filter((r) => D.parse(r.data_recebimento)).sort(ordenarRodadas);
+    const soltas = lista.filter((r) => !D.parse(r.data_recebimento)).sort(ordenarRodadas);
+    if (soltas.length) {
+      const saida = [];
+      let k = 0;
+      datadas.forEach((d) => {
+        while (k < soltas.length && compararRevisao(soltas[k], d) <= 0) saida.push(soltas[k++]);
+        saida.push(d);
+      });
+      while (k < soltas.length) saida.push(soltas[k++]);
+      saida.forEach((r, i) => { lista[i] = r; });
+    } else {
+      datadas.forEach((r, i) => { lista[i] = r; });
+    }
+    return lista;
   }
 
   /* =====================================================================
@@ -297,7 +363,9 @@
     /* ---- 1. Duração do período de referência --------------------------- */
     let duracao = 0;
     let periodoAberto = false;
-    if (!ini) {
+    if (semData(r)) {
+      /* Escolha do usuário, não inconsistência: sem alerta e sem tempo. */
+    } else if (!ini) {
       alertas.push('Período sem data de início.');
     } else if (!fim) {
       periodoAberto = true;
@@ -417,6 +485,7 @@
 
     r._duracaoPeriodo = t.duracao;
     r._periodoAberto = t.periodoAberto;
+    r._semData = semData(r);
     r._tempoPausa = t.cli;
     r._bloqueio = t.bloqueio;
     r._bloqueioBruto = t.bloqueioBruto;
@@ -557,8 +626,9 @@
         mapa.set(r._chaveCiclo, c);
       }
       c.registros.push(r);
-      const atual = c.cadeias.get(r._chaveCadeia);
-      if (!atual || ordenarRodadas(atual, r) < 0) c.cadeias.set(r._chaveCadeia, r);
+      /* `_ultimaDaCadeia` já foi resolvida em processar(), com a regra de
+         encaixe das rodadas sem data. */
+      if (r._ultimaDaCadeia) c.cadeias.set(r._chaveCadeia, r);
     });
 
     const ciclos = [];
@@ -594,11 +664,13 @@
       c.concluido = concluido;
       c.dataConclusao = null;
       if (concluido) {
-        const datas = encerradas
+        const ultimaData = (lista) => lista
           .map((r) => D.parse(r.data_envio) || D.parse(r.data_recebimento))
           .filter(Boolean)
-          .sort((a, b) => b - a);
-        c.dataConclusao = datas[0] || null;
+          .sort((a, b) => b - a)[0] || null;
+        /* Se quem encerrou foi uma rodada sem data, vale a última data
+           conhecida — sem ela o ciclo concluído seguiria contando até hoje. */
+        c.dataConclusao = ultimaData(encerradas) || ultimaData(c.registros);
       }
 
       /* Situação do prazo. Ciclo concluído congela na data de conclusão. */
@@ -612,8 +684,8 @@
         : null;
 
       if (!c.dataPrevisao) {
-        c.situacao = 'indefinido';
-        c.situacaoTexto = 'Sem data de início';
+        c.situacao = concluido ? 'concluido' : 'indefinido';
+        c.situacaoTexto = concluido ? 'Concluído' : 'Sem data de início';
       } else if (concluido) {
         c.situacao = c.emAtraso ? 'concluido-atraso' : 'concluido';
         c.situacaoTexto = c.emAtraso
@@ -688,7 +760,7 @@
 
     const lista = [];
     mapa.forEach((c) => {
-      c.rodadas.sort(ordenarRodadas);
+      ordenarCadeia(c.rodadas);
       const ultima = c.rodadas[c.rodadas.length - 1];
       c.ultima = ultima;
       c.statusAtual = ultima.status_atual;
@@ -747,7 +819,7 @@
       porCadeia.get(r._chaveCadeia).push(r);
     });
     porCadeia.forEach((arr) => {
-      arr.sort(ordenarRodadas);
+      ordenarCadeia(arr);
       arr.forEach((r, i) => {
         r._ordem = i + 1;
         r._anterior = i > 0 ? arr[i - 1] : null;
@@ -1014,13 +1086,17 @@
           if (!u._periodoAberto) origem = 'apos-aprovacao';
         }
 
+        /* Rodada sem data é rodada já ocorrida: a bola passou para o outro
+           lado, só não se sabe quando. Sem "quando" não há prazo a cobrar. */
+        if (u._semData) origem = 'sem-data';
+
         const desde = D.parse(desdeISO);
         const diasNoPeriodo = desde ? D.diasCorridos(desde, hojeRef) : null;
 
         /* O prazo de N dias vale para a ida-e-volta Engenharia <-> Fornecedor.
          * Espera de cliente é acompanhada, mas não tem esse relógio — e
          * documento em certificação também não. */
-        const temPrazo = !c.emCertificacao &&
+        const temPrazo = !c.emCertificacao && !u._semData &&
           (responsavel === STATUS.ENGENHARIA || responsavel === STATUS.FORNECEDOR);
 
         /* O prazo da rodada CONGELA enquanto o processo esta bloqueado por
@@ -1255,9 +1331,12 @@
     chaveCadeia,
     chaveCiclo,
     chaveRemessa,
+    semData,
     registrosParaSoma,
     uniaoDeIntervalos,
     rotuloCadeia,
+    compararRevisao,
+    ordenarCadeia,
     ordenarRodadas
   };
 })(window);

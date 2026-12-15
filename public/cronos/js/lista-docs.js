@@ -216,7 +216,10 @@
       status: statusValido(b.status),
       observacao: b.observacao == null ? '' : String(b.observacao),
       criado_em: b.criado_em || new Date().toISOString(),
-      atualizado_em: new Date().toISOString()
+      /* Preservado na leitura: só uma edição de verdade muda esta data (ver
+         `atualizar`). A importação depende dela para saber qual versão de um
+         documento é a mais recente. */
+      atualizado_em: b.atualizado_em || new Date().toISOString()
     };
   }
 
@@ -704,7 +707,8 @@
       if (i < 0) return null;
       const atualizado = normalizarItem(Object.assign({}, _cache[i], dados, {
         id: id,
-        criado_em: _cache[i].criado_em
+        criado_em: _cache[i].criado_em,
+        atualizado_em: new Date().toISOString()
       }));
       if (!itemValido(atualizado)) {
         throw new Error('Documento inválido: informe ao menos o nome do documento.');
@@ -741,6 +745,24 @@
       await _adapter.gravar(_cache);
       emitir();
       return antes - _cache.length;
+    },
+
+    /** Junta itens vindos de uma importação. `atualizados` troca pelo `id`. */
+    async mesclar(lote) {
+      const porId = new Map(((lote && lote.atualizados) || [])
+        .map(normalizarItem).map((i) => [i.id, i]));
+      const anterior = _cache;
+      _cache = anterior
+        .map((i) => porId.get(i.id) || i)
+        .concat(((lote && lote.novos) || []).map(normalizarItem).filter(itemValido));
+      try {
+        await _adapter.gravar(_cache);
+      } catch (e) {
+        _cache = anterior;
+        throw e;
+      }
+      emitir();
+      return _cache;
     },
 
     async substituirTudo(lista) {

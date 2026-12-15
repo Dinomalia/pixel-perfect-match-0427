@@ -91,8 +91,16 @@ create table if not exists public.registros_sla (
   -- remessa: duas guias no mesmo dia sao duas entregas distintas.
   grd                 text,
 
-  data_recebimento    date not null,
+  -- Obrigatoria, salvo em rodada de ADF cadastrada SEM DATA (ver sem_data).
+  data_recebimento    date,
   data_envio          date,
+
+  -- Rodada de ADF sem data: entra no historico do documento, nunca no SLA.
+  -- remessa_id mantem juntos os documentos da mesma entrega, papel que nas
+  -- remessas datadas e das proprias datas.
+  sem_data            boolean not null default false,
+  remessa_id          text,
+
   data_inicio_pausa   date,
   data_fim_pausa      date,
 
@@ -131,6 +139,14 @@ create table if not exists public.registros_sla (
       (fase = 'ADF'   and tipo_documento is not null and length(trim(tipo_documento)) > 0)
       or
       (fase = 'PATEC' and (tipo_documento is null or tipo_documento = ''))
+    ),
+
+  constraint data_obrigatoria_salvo_adf_sem_data
+    check (
+      (not sem_data and data_recebimento is not null)
+      or
+      (sem_data and fase = 'ADF' and data_recebimento is null and data_envio is null
+       and coalesce(remessa_id, '') <> '')
     ),
 
   -- coerência cronológica
@@ -185,7 +201,7 @@ create index if not exists idx_sla_cliente on public.registros_sla (cliente);
 -- Rodadas em aberto (gargalos) — índice parcial, bem pequeno.
 create index if not exists idx_sla_abertas
   on public.registros_sla (data_recebimento)
-  where data_envio is null;
+  where data_envio is null and not sem_data;
 
 -- -----------------------------------------------------------------------------
 -- 3. Normalização automática (espelha o .trim().toUpperCase() do frontend)
@@ -321,7 +337,7 @@ with base as (
     end as duracao,
     public.soma_pausas(r.pausas, r.data_inicio_pausa, r.data_fim_pausa) as pausa_bruta,
     public.soma_bloqueio(r.pausas) as bloqueio,
-    (r.data_envio is null) as periodo_aberto
+    (r.data_envio is null and not r.sem_data) as periodo_aberto
   from public.registros_sla r
 ), calc as (
   select b.*, least(b.pausa_bruta, b.duracao) as pausa from base b
@@ -388,7 +404,9 @@ with portadores as (
                coalesce(p.data_envio::text, '') || '|' || p.status_atual || '|' ||
                -- A GRD identifica a entrega: duas guias no mesmo dia sao duas
                -- remessas. Igual ao engine.js (chaveRemessa).
-               coalesce(p.grd, '')
+               coalesce(p.grd, '') || '|' ||
+               -- Sem data nao ha de onde derivar a entrega: vale o id dela.
+               case when p.sem_data then coalesce(p.remessa_id, '') else '' end
           -- Fora da ADF a partição é o próprio registro.
           else p.id_unico::text
         end
@@ -543,8 +561,12 @@ with cadeias as (
   -- "Mais recente" usa o mesmo desempate do frontend: por início, depois por
   -- fim (período em aberto é o mais novo do dia), depois por criação.
   order by r.cliente, r.projeto, r.equipamento_tag, r.fornecedor, r.tipo_documento,
-           r.data_recebimento desc,
+           -- Rodada sem data e cadastro retroativo: so e a "mais recente" quando
+           -- o documento nao tem nenhuma datada. (O frontend ainda a encaixa
+           -- pela revisao; ver ordenarCadeia em engine.js.)
+           r.data_recebimento desc nulls last,
            coalesce(r.data_envio, date '9999-12-31') desc,
+           case when r.sem_data then r.rodada_revisao end desc,
            r.criado_em desc
 ),
 totais as (

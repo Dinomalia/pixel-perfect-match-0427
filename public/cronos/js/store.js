@@ -60,6 +60,12 @@
       grd: up(dados.grd),
       data_recebimento: dados.data_recebimento || '',
       data_envio: dados.data_envio || '',
+      /* Rodada cadastrada SEM DATA (só ADF, escolha explícita do usuário).
+         Campo novo: registros antigos não o têm e valem como `false`. */
+      sem_data: dados.sem_data === true,
+      /* Identidade da remessa sem data — ver Engine.chaveRemessa. Vazio em
+         toda remessa datada, que continua sendo derivada das datas. */
+      remessa_id: '',
       data_inicio_pausa: dados.data_inicio_pausa || '',
       data_fim_pausa: dados.data_fim_pausa || '',
       // Texto livre: preserva a formatação original digitada pelo usuário.
@@ -94,6 +100,19 @@
 
     // Regra de negócio: tipo_documento só existe na fase ADF.
     if (r.fase !== 'ADF') { r.tipo_documento = ''; r.grd = ''; }
+    /* Sem data só existe em ADF. E sem período não há o que pausar nem dias
+       para ratear: os campos que dependem dele saem junto. */
+    if (r.fase !== 'ADF') r.sem_data = false;
+    if (r.sem_data) {
+      r.remessa_id = String(dados.remessa_id || r.id_unico);
+      r.data_recebimento = '';
+      r.data_envio = '';
+      r.pausas = [];
+      r.data_inicio_pausa = '';
+      r.data_fim_pausa = '';
+      r.justificativa_pausa = '';
+      r.disciplinas = {};
+    }
     // Disciplinas só existem em períodos que creditam tempo à Engenharia.
     if (r.status_atual !== STATUS.ENGENHARIA && r.status_atual !== STATUS.APROVADO) {
       r.disciplinas = {};
@@ -136,7 +155,10 @@
     if (r.fase === 'ADF' && !r.tipo_documento) {
       erros.push('Tipo de Documento é obrigatório na fase ADF.');
     }
-    if (!r.data_recebimento) erros.push('Início do Período é obrigatório.');
+    if (!r.data_recebimento && !r.sem_data) {
+      erros.push('Início do Período é obrigatório.' + (r.fase === 'ADF'
+        ? ' Se a data não é conhecida, marque “Cadastrar esta rodada sem data”.' : ''));
+    }
 
     const rec = D.parse(r.data_recebimento);
     const env = D.parse(r.data_envio);
@@ -399,6 +421,39 @@
       await _adapter.gravar(_cache);
       emitir();
       return true;
+    },
+
+    /**
+     * Junta registros vindos de fora à base atual — usado pela importação.
+     *
+     * Preserva o `atualizado_em` de origem: é ele que diz, numa importação
+     * futura do mesmo arquivo, qual das duas versões é a mais recente. Tudo ou
+     * nada, com uma gravação e uma notificação só.
+     *
+     * @param {{novos?:Array, atualizados?:Array}} lote  registros já validados
+     */
+    async mesclar(lote) {
+      const preparar = (bruto) => {
+        const r = normalizar(bruto);
+        if (bruto.atualizado_em) r.atualizado_em = bruto.atualizado_em;
+        return r;
+      };
+      const porId = new Map(((lote && lote.atualizados) || []).map((b) => {
+        const r = preparar(b);
+        return [r.id_unico, r];
+      }));
+      const anterior = _cache;
+      _cache = anterior
+        .map((r) => porId.get(r.id_unico) || r)
+        .concat(((lote && lote.novos) || []).map(preparar));
+      try {
+        await _adapter.gravar(_cache);
+      } catch (e) {
+        _cache = anterior;
+        throw e;
+      }
+      emitir();
+      return _cache;
     },
 
     /** Substitui toda a base (importação de JSON / seed). */

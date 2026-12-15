@@ -52,6 +52,11 @@
     return $('#f-fase').value === 'ADF';
   }
 
+  /** Rodada sem data: só em ADF, e só com a caixa marcada. */
+  function ehSemData() {
+    return ehADF() && $('#f-sem-data').checked;
+  }
+
   function ler() {
     const form = $('#form-registro');
     const dados = {};
@@ -59,8 +64,15 @@
       const node = form.elements[c];
       dados[c] = node ? node.value : '';
     });
-    dados.disciplinas = editorDisciplinas ? editorDisciplinas.valores() : {};
-    dados.pausas = editorPausas ? editorPausas.valores() : [];
+    dados.sem_data = ehSemData();
+    dados.disciplinas = editorDisciplinas && !dados.sem_data ? editorDisciplinas.valores() : {};
+    dados.pausas = editorPausas && !dados.sem_data ? editorPausas.valores() : [];
+    /* As datas digitadas ficam no campo (escondido): desmarcar a caixa as
+       devolve. Para quem lê o formulário, porém, elas não existem. */
+    if (dados.sem_data) {
+      dados.data_recebimento = '';
+      dados.data_envio = '';
+    }
     /* Em ADF a dupla (tipo do documento, revisão) vem do editor de remessa —
        são N pares, um por documento. Os campos gerais ficam vazios. */
     dados.documentos = ehADF() && editorDocumentos ? editorDocumentos.valores() : [];
@@ -120,6 +132,17 @@
     };
   }
 
+  /** Dois registros pertencem à mesma entrega? (a identificação já conferida) */
+  function mesmoEnvelope(r, alvo) {
+    /* Sem data, o que identifica a entrega é o id da remessa: comparar as
+       datas vazias juntaria todas as rodadas sem data do pacote. */
+    if (r.sem_data || alvo.sem_data) {
+      return !!r.sem_data && !!alvo.sem_data && r.remessa_id === alvo.remessa_id;
+    }
+    return (r.data_recebimento || '') === (alvo.data_recebimento || '') &&
+      (r.data_envio || '') === (alvo.data_envio || '');
+  }
+
   /**
    * Documentos que já vieram na MESMA remessa do registro em edição (mesma
    * identificação e mesmas datas), fora o próprio. Serve para o seletor da
@@ -137,8 +160,7 @@
         r.projeto === atual.projeto &&
         r.equipamento_tag === atual.equipamento_tag &&
         r.fornecedor === atual.fornecedor &&
-        (r.data_recebimento || '') === (atual.data_recebimento || '') &&
-        (r.data_envio || '') === (atual.data_envio || ''))
+        mesmoEnvelope(r, atual))
       .map((r) => r.tipo_documento);
   }
 
@@ -148,6 +170,7 @@
       const node = form.elements[c];
       if (node) node.value = dados[c] == null ? '' : dados[c];
     });
+    $('#f-sem-data').checked = !!dados.sem_data;
     aplicarRegraFase();
     if (editorDocumentos) {
       /* Ao ATUALIZAR, as primeiras linhas são os documentos que já existem na
@@ -178,7 +201,7 @@
        portanto, quantos dias sobram para ratear entre as disciplinas. */
     const dados = ler();
     const t = APP.Engine.tempos(dados);
-    const aceita = APP.Engine.creditaEngenharia(dados.status_atual);
+    const aceita = APP.Engine.creditaEngenharia(dados.status_atual) && !dados.sem_data;
     $('#wrap-disciplinas').classList.toggle('is-hidden', !aceita);
     editorDisciplinas.definir(
       mapa === undefined ? editorDisciplinas.valores() : mapa,
@@ -192,11 +215,16 @@
       cliente: '', projeto: '', equipamento_tag: '', fase: 'PATEC', fornecedor: '',
       rodada_revisao: '', tipo_documento: '', grd: '', data_recebimento: '', data_envio: '',
       data_inicio_pausa: '', data_fim_pausa: '', justificativa_pausa: '', pausas: [],
-      status_atual: STATUS.ENGENHARIA, disciplinas: {}, documentos: []
+      status_atual: STATUS.ENGENHARIA, disciplinas: {}, documentos: [],
+      sem_data: false
     };
-    escrever(Object.assign(base, preservar || {}));
     idEmEdicao = null;
     idsEmEdicao = [];
+    /* Sem isto, a próxima rodada herdava o texto da edição anterior
+       ("Vale para os 3 documentos desta remessa"). */
+    $('#hint-status').textContent =
+      'Toda a duração do período é creditada a este responsável.';
+    escrever(Object.assign(base, preservar || {}));
     statusTocadoManualmente = false;
     esconderErros();
     $$('#form-registro .is-erro').forEach((n) => n.classList.remove('is-erro'));
@@ -230,8 +258,33 @@
       ? 'Documentação detalhada do fornecedor vencedor. Uma remessa costuma trazer vários documentos, cada um em sua revisão.'
       : 'Concorrência: vários fornecedores para o mesmo equipamento.';
 
+    aplicarRegraSemData();
     aplicarRegraResponsavel();
     atualizarNotaDisciplinas();
+  }
+
+  /**
+   * ADF sem data: em ADF a gestão dos documentos importa mais que o SLA, e
+   * muita rodada é cadastrada depois do fato, sem que ninguém saiba a data.
+   * Com a caixa marcada saem de cena as datas e tudo o que depende delas.
+   * Em PATEC a caixa nem aparece: lá a data É o dado.
+   */
+  function aplicarRegraSemData() {
+    const adf = ehADF();
+    if (!adf) $('#f-sem-data').checked = false;
+    const sem = ehSemData();
+
+    $('#wrap-sem-data').classList.toggle('is-hidden', !adf);
+    $('#wrap-datas').classList.toggle('is-hidden', sem);
+    $('#hint-periodo').classList.toggle('is-hidden', sem);
+    $('#hint-sem-data').classList.toggle('is-hidden', !sem);
+    $('#wrap-pausas').classList.toggle('is-hidden', sem);
+    $('#f-recebimento').required = !sem;
+
+    /* Tirar a data de uma remessa que já tem apaga informação gravada. */
+    const gravado = modo === 'atualizar' && idEmEdicao ? APP.Store.obter(idEmEdicao) : null;
+    $('#aviso-sem-data').classList.toggle('is-hidden',
+      !(sem && gravado && gravado.data_recebimento));
   }
 
   /**
@@ -375,7 +428,13 @@
     if (!atual) return;
 
     const nota = $('#pv-nota');
-    if (atual._periodoAberto || !D.parse(dados.data_recebimento)) {
+    if (dados.sem_data) {
+      ['#pv-eng', '#pv-forn', '#pv-pausa', '#pv-bloq', '#pv-total'].forEach((s) => {
+        $(s).textContent = '—';
+      });
+      nota.textContent = 'Rodada sem data: entra no histórico e na sequência de ' +
+        'revisões, sem gerar SLA nem prazo.';
+    } else if (atual._periodoAberto || !D.parse(dados.data_recebimento)) {
       /* Período sem as duas pontas não é contabilizado — nada conta até hoje. */
       ['#pv-eng', '#pv-forn', '#pv-pausa', '#pv-bloq', '#pv-total'].forEach((s) => {
         $(s).textContent = '—';
@@ -459,9 +518,10 @@
         const li = el('li', { class: ehAtual ? 'is-atual' : '' });
         li.innerHTML =
           '<strong>' + esc(r.rodada_revisao || '(sem revisão)') + (ehAtual ? ' — esta rodada' : '') + '</strong>' +
-          '<span>' + (r.data_recebimento ? 'Receb. ' + D.toBR(r.data_recebimento) : 'sem recebimento') +
-          (r.data_envio ? ' → Envio ' + D.toBR(r.data_envio) : ' → em análise') +
-          ' · Eng. ' + D.fmtDias(r._slaEngenharia) + '</span>';
+          '<span>' + (r._semData ? 'Sem data · ' + esc(r.status_atual) :
+            (r.data_recebimento ? 'Receb. ' + D.toBR(r.data_recebimento) : 'sem recebimento') +
+            (r.data_envio ? ' → Envio ' + D.toBR(r.data_envio) : ' → em análise') +
+            ' · Eng. ' + D.fmtDias(r._slaEngenharia)) + '</span>';
         timeline.appendChild(li);
       });
     }
@@ -547,7 +607,7 @@
       ];
       if (r.fase === 'ADF' && r.tipo_documento) partes.splice(5, 0, r.tipo_documento);
       const rotulo = partes.filter(Boolean).join(' · ') +
-        '  [' + r.status_atual + (r._engenhariaAberta ? ' há ' + D.fmtDias(r._slaEngenharia) : '') + ']';
+        '  [' + r.status_atual + (r._semData ? ' · sem data' : '') + (r._engenhariaAberta ? ' há ' + D.fmtDias(r._slaEngenharia) : '') + ']';
       sel.appendChild(el('option', { value: r.id_unico, text: rotulo }));
     });
 
@@ -726,8 +786,7 @@
       r.projeto === dados.projeto &&
       r.equipamento_tag === dados.equipamento_tag &&
       r.fornecedor === dados.fornecedor &&
-      (r.data_recebimento || '') === (dados.data_recebimento || '') &&
-      (r.data_envio || '') === (dados.data_envio || '') &&
+      mesmoEnvelope(r, dados) &&
       r.id_unico !== idEmEdicao
     );
     const jaNaRemessa = new Set(mesmaRemessa.map((r) => r.tipo_documento));
@@ -753,6 +812,12 @@
     $$('#form-registro .is-erro').forEach((n) => n.classList.remove('is-erro'));
 
     const dados = ler();
+    /* Todos os documentos de uma remessa sem data compartilham o mesmo
+       identificador: é ele, e não as datas, que os mantém juntos. */
+    if (dados.sem_data) {
+      const atual = modo === 'atualizar' && idEmEdicao ? APP.Store.obter(idEmEdicao) : null;
+      dados.remessa_id = (atual && atual.remessa_id) || APP.Store.uuid();
+    }
     try {
       if (modo === 'atualizar') {
         if (!idEmEdicao) {
@@ -847,7 +912,9 @@
           projeto: dados.projeto,
           fase: dados.fase,
           equipamento_tag: dados.equipamento_tag,
-          fornecedor: dados.fornecedor
+          fornecedor: dados.fornecedor,
+          /* Cadastro retroativo costuma vir em série. */
+          sem_data: dados.sem_data
         });
       } else {
         const criado = await APP.Store.criar(dados);
@@ -885,7 +952,7 @@
     const ok = await UI.confirmar(
       docs.length > 1
         ? 'Excluir a remessa inteira de ' + r.equipamento_tag + ' (' +
-          D.toBR(r.data_recebimento) + ')? Serão removidos ' + docs.length +
+          (r.sem_data ? 'sem data' : D.toBR(r.data_recebimento)) + ')? Serão removidos ' + docs.length +
           ' registros: ' + docs.map((x) => x.tipo_documento + ' ' + x.rodada_revisao).join(', ') +
           '. Para tirar só um documento, use a lixeira da linha dele em Dados Brutos.'
         : 'Excluir a rodada ' + (r ? r.equipamento_tag + ' · ' + r.rodada_revisao : '') + '? ' +
@@ -951,7 +1018,11 @@
       if (m === 'novo') limpar();
     });
 
-    $('#f-fase').addEventListener('change', () => { aplicarRegraFase(); atualizarPreview(); });
+    $('#f-fase').addEventListener('change', () => {
+      aplicarRegraFase();
+      sincronizarDisciplinas(undefined);
+      atualizarPreview();
+    });
 
     $('#f-seletor').addEventListener('change', function () {
       if (this.value) carregar(this.value);
@@ -970,6 +1041,12 @@
       aplicarRegraResponsavel();
       /* Trocar o responsável muda quanto tempo vai para a Engenharia — e,
          portanto, quantos dias há para distribuir entre as disciplinas. */
+      sincronizarDisciplinas(undefined);
+      atualizarPreview();
+    });
+
+    $('#f-sem-data').addEventListener('change', () => {
+      aplicarRegraSemData();
       sincronizarDisciplinas(undefined);
       atualizarPreview();
     });
