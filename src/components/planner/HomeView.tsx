@@ -294,19 +294,33 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     ? selectedTaskId
     : searchableDocs[0]?.id ?? CORPORATIVO_TASK_ID;
 
+  const parseHoursValue = (raw: string) => {
+    const cleaned = raw.trim().replace(",", ".");
+    if (!cleaned) return Number.NaN;
+    return Number(cleaned);
+  };
+
   const handleAddLog = () => {
     if (!activeDocId) { toast.error("Selecione um documento"); return; }
     if (isCorpId(activeDocId) && !logNotes.trim()) {
       toast.error("Descreva a atividade corporativa (ex.: Reunião semanal)");
       return;
     }
-    const h = Number(hoursInput.replace(",", "."));
+    const h = parseHoursValue(hoursInput);
     if (!workDate) { toast.error("Informe a data"); return; }
-    if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1.5)"); return; }
+    if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1,5)"); return; }
     const rounded = fmtHours(h);
     addTimeLog({ taskId: activeDocId, personId: me, workDate, hours: rounded, notes: logNotes.trim() || undefined });
+    // Ajusta weekOffset se o usuário lançou para outra semana para que apareça imediatamente na lista
+    const [yy, mm, dd] = workDate.split("-").map(Number);
+    if (yy && mm && dd) {
+      const targetWeekStart = startOfWeek(new Date(yy, mm - 1, dd), { weekStartsOn: 1 });
+      const curBase = startOfWeek(new Date(), { weekStartsOn: 1 });
+      const diffWeeks = Math.round((targetWeekStart.getTime() - curBase.getTime()) / (7 * 86400000));
+      if (diffWeeks !== weekOffset) setWeekOffset(diffWeeks);
+    }
     setLogNotes("");
-    toast.success(`${rounded}h registradas!`);
+    toast.success(`${String(rounded).replace(".", ",")}h registradas!`);
   };
 
   // Personalized time logs for selected collaborator
@@ -1061,8 +1075,20 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                 <Input type="date" value={workDate} onChange={(e) => setWorkDate(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>Horas (ex: 1.5)</Label>
-                <Input type="number" step="0.25" min="0.25" max="24" value={hoursInput} onChange={(e) => setHoursInput(e.target.value)} />
+                <Label>Horas (ex: 1,5)</Label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="ex: 1,5"
+                  value={hoursInput}
+                  onChange={(e) => setHoursInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddLog();
+                    }
+                  }}
+                />
               </div>
             </div>
             <div className="space-y-1.5">
@@ -1110,10 +1136,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                               aria-label="Editar data"
                             />
                             <Input
-                              type="number"
-                              step="0.25"
-                              min="0.01"
-                              max="24"
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="Horas"
                               className="h-7 w-20 text-xs"
                               value={editHours}
                               onChange={(e) => setEditHours(e.target.value)}
@@ -1316,10 +1341,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                                       >
                                         <div className="flex items-center gap-1.5">
                                           <Input
-                                            type="number"
-                                            step="0.25"
-                                            min="0"
-                                            max="24"
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Horas"
                                             autoFocus
                                             value={cellHours}
                                             onChange={(ev) => setCellHours(ev.target.value)}

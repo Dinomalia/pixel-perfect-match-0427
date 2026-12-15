@@ -677,14 +677,18 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [assignmentNotifications, setAssignmentNotifications] = useState<AssignmentNotification[]>([]);
   const [activeTimer, setActiveTimerState] = useState<ActiveTimerState | null>(() => readLocalTimer());
   const [activeTimersMap, setActiveTimersMap] = useState<Record<string, ActiveTimerState>>({});
-  const setActiveTimer = (next: ActiveTimerState | null) => {
+  const setActiveTimer = (next: ActiveTimerState | null, extraClearId?: string) => {
+    markLocalDirty();
     setActiveTimerState(next);
     writeLocalTimer(next);
     const actor = currentActorId();
     setActiveTimersMap((prev) => {
       const copy = { ...prev };
       if (next) copy[actor] = next;
-      else delete copy[actor];
+      else {
+        delete copy[actor];
+        if (extraClearId) delete copy[extraClearId];
+      }
       return copy;
     });
   };
@@ -754,24 +758,53 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         const remoteMap = data.activeTimers;
         const actor = currentActorId();
         const remoteTimer = remoteMap[actor] ?? null;
-        // Se o timer remoto ficou órfão (crash/fechamento abrupto > 45s sem heartbeat), recupera UMA única vez e remove do mapa
-        if (remoteTimer && remoteTimer.lastSeenAt && Date.now() - remoteTimer.lastSeenAt > 45_000) {
+        const localTimerNow = readLocalTimer();
+        const sameAsLiveLocal = Boolean(
+          localTimerNow &&
+          remoteTimer &&
+          localTimerNow.taskId === remoteTimer.taskId &&
+          localTimerNow.startedAt === remoteTimer.startedAt,
+        );
+        // Se o timer remoto ficou órfão (> 45s sem heartbeat e NÃO está rodando localmente nesta aba),
+        // recupera no máximo UMA vez e remove definitivamente do mapa.
+        if (remoteTimer && !sameAsLiveLocal && remoteTimer.lastSeenAt && Date.now() - remoteTimer.lastSeenAt > 45_000) {
           const cleanedMap = { ...remoteMap };
           delete cleanedMap[actor];
           setActiveTimersMap(cleanedMap);
 
+          const recoveredId = `tl-auto-${actor}-${remoteTimer.startedAt}`;
           const timerKey = `${actor}::${remoteTimer.taskId}::${remoteTimer.startedAt}::${remoteTimer.lastSeenAt}`;
-          if (!recoveredTimerKeysRef.current.has(timerKey)) {
+          let alreadyPersistedInLocal = recoveredTimerKeysRef.current.has(timerKey);
+          if (!alreadyPersistedInLocal && typeof window !== "undefined") {
+            try {
+              const rawRec = localStorage.getItem("projecthub-recovered-timers-v1");
+              const arr = rawRec ? (JSON.parse(rawRec) as string[]) : [];
+              if (arr.includes(timerKey)) alreadyPersistedInLocal = true;
+            } catch {}
+          }
+          const remoteLogs = (Array.isArray(data.timeLogs) ? data.timeLogs : []) as TimeLog[];
+          const alreadyInLogs = remoteLogs.some((l) => l.id === recoveredId);
+
+          if (!alreadyPersistedInLocal && !alreadyInLogs) {
             recoveredTimerKeysRef.current.add(timerKey);
+            if (typeof window !== "undefined") {
+              try {
+                const rawRec = localStorage.getItem("projecthub-recovered-timers-v1");
+                const arr = rawRec ? (JSON.parse(rawRec) as string[]) : [];
+                if (!arr.includes(timerKey)) {
+                  localStorage.setItem("projecthub-recovered-timers-v1", JSON.stringify([...arr.slice(-49), timerKey]));
+                }
+              } catch {}
+            }
             const endMs = remoteTimer.lastSeenAt;
             const elapsedMs = Math.max(0, endMs - remoteTimer.startedAt) + (remoteTimer.accumulatedSeconds ?? 0) * 1000;
-            if (elapsedMs >= 1000) {
+            if (elapsedMs >= 60_000) {
               const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
               const d = new Date(endMs);
               const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
               const refTask = (data.tasks as Task[] | undefined)?.find((x) => x.id === remoteTimer.taskId);
               const recovered: TimeLog = {
-                id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                id: recoveredId,
                 taskId: remoteTimer.taskId,
                 personId: actor !== "default" ? actor : remoteTimer.personId,
                 workDate,
@@ -781,15 +814,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
                 projectCode: refTask?.projectCode,
                 sandechCode: refTask?.sandechCode,
               };
-              setTimeLogs((ls) => [recovered, ...ls]);
+              setTimeLogs((ls) => (ls.some((x) => x.id === recoveredId) ? ls : [recovered, ...ls]));
             }
           }
           setActiveTimerState(null);
           writeLocalTimer(null);
-          // Força salvar na nuvem para limpar o activeTimers órfão no banco e evitar re-recuperação
+          // Força salvar na nuvem para limpar o activeTimers órfão no banco
           skipNextCloudSave.current = false;
-          lastLocalEditAt.current = Date.now();
-          pendingSave.current = true;
+          markLocalDirty();
         } else {
           setActiveTimersMap(remoteMap);
           setActiveTimerState(remoteTimer);
@@ -1658,10 +1690,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setMentionNotifications((prev) => prev.map((n) => (n.recipient_id === recipientId ? { ...n, is_read: true } : n)));
     },
     addTimeLog: (log) => {
-      lastLocalEditAt.current = Date.now();
-      pendingSave.current = true;
+      markLocalDirty();
       const refTask = allTasks.find((t) => t.id === log.taskId);
-      const roundedHours = Math.round(log.hours * 100) / 100;
+      const roundedHours = Math.max(0.01, Math.round(log.hours * 100) / 100);
       const nowD = new Date();
       const localDate = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, "0")}-${String(nowD.getDate()).padStart(2, "0")}`;
       const created: TimeLog = {
@@ -1679,13 +1710,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return created;
     },
     updateTimeLog: (id, patch) => {
-      lastLocalEditAt.current = Date.now();
-      pendingSave.current = true;
-      setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch, ...(patch.hours !== undefined ? { hours: Math.round(patch.hours * 100) / 100 } : {}) } : l)));
+      markLocalDirty();
+      setTimeLogs((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch, ...(patch.hours !== undefined ? { hours: Math.max(0.01, Math.round(patch.hours * 100) / 100) } : {}) } : l)));
     },
     deleteTimeLog: (id) => {
-      lastLocalEditAt.current = Date.now();
-      pendingSave.current = true;
+      markLocalDirty();
       setTimeLogs((ls) => ls.filter((l) => l.id !== id));
     },
     activeTimer,
@@ -1703,15 +1732,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     stopTimer: (personId) => {
       if (!activeTimer) return null;
-      const elapsedMs = Math.max(0, Date.now() - activeTimer.startedAt);
+      markLocalDirty();
+      const elapsedMs = Math.max(0, Date.now() - activeTimer.startedAt) + (activeTimer.accumulatedSeconds ?? 0) * 1000;
       const hours = Math.max(0.01, Math.round((elapsedMs / 3600000) * 100) / 100);
       const d = new Date();
       const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const refTask = allTasks.find((t) => t.id === activeTimer.taskId);
+      const resolvedPerson = personId || activeTimer.personId || undefined;
       const created: TimeLog = {
         id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         taskId: activeTimer.taskId,
-        personId: personId || undefined,
+        personId: resolvedPerson,
         workDate,
         hours,
         notes: "Cronômetro automático",
@@ -1720,10 +1751,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         sandechCode: refTask?.sandechCode,
       };
       setTimeLogs((ls) => [created, ...ls]);
-      setActiveTimer(null);
+      setActiveTimer(null, resolvedPerson);
       return created;
     },
-    cancelTimer: () => setActiveTimer(null),
+    cancelTimer: () => setActiveTimer(null, activeTimer?.personId),
     addCompany: (name) => {
       const existing = companies.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (existing) return existing.id;
