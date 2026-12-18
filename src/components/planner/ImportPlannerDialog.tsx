@@ -371,7 +371,8 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const priorityRaw = get(cells, "Prioridade", "Priority");
         const dueDate = parseExcelDate(rawGet(rawRow, "Prazo", "Due Date", "Data de conclusão")) || new Date().toISOString().slice(0, 10);
         const assignedRaw = get(cells, "Colaboradores", "Responsáveis", "Atribuído a");
-        const reworkRaw = get(cells, "Retrabalho Qualidade", "Retrabalho");
+        const reworkRaw = get(cells, "Retrabalho Qualidade");
+        const genericReworkRaw = get(cells, "Retrabalho");
         const reworkNote = get(cells, "Motivo Retrabalho", "Motivos") || undefined;
         const gedeUrl = get(cells, "Link GED", "GED");
         const folderPath = get(cells, "Pasta de Rede", "Caminho da pasta", "Caminho") || undefined;
@@ -381,6 +382,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
         const parsedProject = parseImportedProject(projetoRaw);
         const inferredProjectCode = parsedProject.projectCode;
         const inferredProjectName = parsedProject.projectName;
+        const kanbanSubtags = /^(sim|yes|true|1)$/i.test(genericReworkRaw) ? ["Retrabalho"] : [];
         const qualityRework = /^(sim|yes|true|1)$/i.test(reworkRaw) ? 1 : Number(reworkRaw) > 0 ? Number(reworkRaw) : undefined;
 
         const mappedStatus = STAGE_LABEL_MAP[norm(statusRaw)] ?? (statusRaw || "Elaboração");
@@ -417,7 +419,7 @@ export function ImportPlannerDialog({ open, onClose }: { open: boolean; onClose:
           assigneeNames,
           dueDate,
           ...importedFields,
-          subtags: [],
+          subtags: kanbanSubtags,
           revision: revisaoRaw,
           qualityRework,
           qualityReworkNote: reworkNote,

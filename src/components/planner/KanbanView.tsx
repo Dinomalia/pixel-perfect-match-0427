@@ -5,10 +5,10 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { STATUS_STYLE, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isTaskHold, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
+import { STATUS_STYLE, currentActorId, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isQualityRework, isTaskHold, revOf, useTasks, type Status, type Task } from "@/lib/tasks";
 import { useHorizontalAutoScroll } from "@/lib/useHorizontalAutoScroll";
 import { CardChecklist } from "./Checklist";
-import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect } from "./Shared";
+import { AssigneePicker, DocTypeBadge, DueDate, FolderCopy, GedeLink, PriorityBadge, StatusSelect, UnassignConfirmDialog, isSoleSelfUnassign } from "./Shared";
 import { TaskViewDialog } from "./TaskViewDialog";
 import { NewRevisionDialog, RevisionSelect, confirmDeleteRevision } from "./Revisions";
 
@@ -29,6 +29,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
   const [collapsedRevs, setCollapsedRevs] = useState<Record<string, boolean>>({});
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [editingTitleVal, setEditingTitleVal] = useState("");
+  const [pendingUnassignTask, setPendingUnassignTask] = useState<Task | null>(null);
   const kanbanRef = useRef<HTMLDivElement>(null);
   const { updateFromClientX, stopAutoScroll } = useHorizontalAutoScroll(kanbanRef);
 
@@ -67,8 +68,14 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
     if (!t) return;
     if (groupBy === "status") moveTask(id, key as Status);
     else if (groupBy === "project") upsertTask({ ...t, projectCode: key });
-    else if (key === UNASSIGNED) upsertTask({ ...t, assignees: [] });
-    else if (!t.assignees.includes(key)) upsertTask({ ...t, assignees: [key] });
+    else if (key === UNASSIGNED) {
+      const actor = me || currentActorId();
+      if (isSoleSelfUnassign(t.assignees, [], actor)) {
+        setPendingUnassignTask(t);
+        return;
+      }
+      upsertTask({ ...t, assignees: [] });
+    } else if (!t.assignees.includes(key)) upsertTask({ ...t, assignees: [key] });
   };
 
   return (
@@ -111,7 +118,7 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
               const back = hist[n - 1];
               const isCardCollapsed = hideRevisionLayers || Boolean(collapsedRevs[t.id]);
               const layers = isCardCollapsed ? [] : hist;
-              const qr = !!t.qualityRework;
+              const qr = isQualityRework(t);
               const cardStyle = getStatusStyle(t.status, stages);
               const stageColor = getStageColor(t.status, stages);
               const customBorder = !STATUS_STYLE[t.status] ? stageColor : undefined;
@@ -336,6 +343,16 @@ export function KanbanView({ groupBy, me, hideRevisionLayers, showCompleted, onE
       ))}
       <TaskViewDialog task={revTask ? null : viewTask} onClose={() => setViewTask(null)} onEdit={onEdit} />
       <NewRevisionDialog task={revTask} onClose={() => setRevTask(null)} />
+      <UnassignConfirmDialog
+        open={Boolean(pendingUnassignTask)}
+        onOpenChange={(o) => { if (!o) setPendingUnassignTask(null); }}
+        onConfirm={() => {
+          if (!pendingUnassignTask) return;
+          upsertTask({ ...pendingUnassignTask, assignees: [] });
+          toast.info("Você saiu do card — ele foi movido para Desalocados.");
+          setPendingUnassignTask(null);
+        }}
+      />
     </div>
   );
 }

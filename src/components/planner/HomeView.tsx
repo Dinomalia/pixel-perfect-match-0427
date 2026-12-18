@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Flame, GripVertical, KanbanSquare, ListTodo, MessageSquare, PauseCircle, Pencil, Play, Plus, Search, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bell, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Flame, GripVertical, KanbanSquare, ListTodo, MessageSquare, PauseCircle, Pencil, Play, Plus, Search, ShieldAlert, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +10,17 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, daysUntil, fmtDate, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, isTaskHold, personById, revOf, STATUS_STYLE, useTasks, type Task, type TimeLog } from "@/lib/tasks";
+import { PRIORITIES, daysUntil, fmtDate, formatCompanyProject, getPersonColor, getStageColor, getStatusStyle, getSubtagColor, initials, isOverdue, isQualityRework, isTaskHold, personById, revOf, STATUS_STYLE, useTasks, type Task, type TimeLog } from "@/lib/tasks";
+import {
+  buildFreeActivitySuggestions,
+  buildWeeklyTimeSummary,
+  CORPORATIVO_TASK_ID,
+  FREE_ENTRY_TYPE_SUGGESTIONS,
+  isFreeLogId,
+  LIVRE_TASK_ID,
+  parseDecimalHours,
+  roundHours,
+} from "@/lib/timeSummary";
 import { useHorizontalAutoScroll } from "@/lib/useHorizontalAutoScroll";
 import { ChecklistEditor, CardChecklist } from "./Checklist";
 import { buildEmissionCardIndex, findCardForEmission } from "@/lib/emissionCardMatch";
@@ -59,11 +69,9 @@ function Kpi({
   );
 }
 
-const fmtHours = (h: number) => Number((Math.round(h * 100) / 100).toFixed(2));
+const fmtHours = roundHours;
 const localToday = () => format(new Date(), "yyyy-MM-dd");
-const OUTRO_TASK_ID = "__OUTRO__";
-const CORPORATIVO_TASK_ID = "__CORPORATIVO__";
-const isCorpId = (id: string) => id === CORPORATIVO_TASK_ID || id === OUTRO_TASK_ID;
+const isCorpId = isFreeLogId;
 
 const ENG_QUOTES = [
   "Fator de segurança 2.0: um café forte antes de abrir qualquer P&ID.",
@@ -76,7 +84,7 @@ const ENG_QUOTES = [
 ];
 
 export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void }) {
-  const { tasks, allTasks, people, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, upsertTask, updateChecklist, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
+  const { tasks, allTasks, people, projects, companyOf, phaseOf, stages, subtagColors, timeLogs, addTimeLog, updateTimeLog, deleteTimeLog, toggleCompleteTask, toggleQualityRework, upsertTask, updateChecklist, reorderPersonalTasks, activeTimer, startTimer, stopTimer, assignmentNotifications, markAssignmentRead, clearAssignmentNotifications } = useTasks();
   const { notifications: mentionNotifications, markRead: markMentionRead, markAllRead: markAllMentionsRead } = useMentionNotifications(me);
   const { emissions } = usePlannedEmissions();
   const [detail, setDetail] = useState<Task | null>(null);
@@ -95,11 +103,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   });
 
   // Time tracking form state
+  const [logMode, setLogMode] = useState<"card" | "livre">("card");
   const [docSearch, setDocSearch] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState("");
+  const [freeTitle, setFreeTitle] = useState("");
+  const [freeType, setFreeType] = useState("Corporativo");
+  const [freeProject, setFreeProject] = useState("");
   const [workDate, setWorkDate] = useState(localToday);
   const [hoursInput, setHoursInput] = useState("1");
   const [logNotes, setLogNotes] = useState("");
+  const [emptyCellKey, setEmptyCellKey] = useState<string | null>(null);
+  const [emptyCellHours, setEmptyCellHours] = useState("");
+  const [emptyCellNotes, setEmptyCellNotes] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [kpiFilter, setKpiFilter] = useState<"all" | "mine" | "quality" | "rework" | "critical" | "soon">("all");
   const [sortMode, setSortMode] = useState<"manual" | "auto" | "priority" | "status">(() => {
@@ -135,8 +150,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     return () => window.clearInterval(id);
   }, []);
 
-  const hasRework = (t: Task) =>
-    Boolean(t.qualityRework || t.status === "Retrabalho" || t.subtags?.some((s) => s.toLowerCase() === "retrabalho"));
+  const hasRework = isQualityRework;
 
   const person = personById(me);
   const mine = tasks.filter((t) => t.assignees.includes(me));
@@ -280,45 +294,85 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
   const quoteIdx = (nowTime.getDate() + me.split("").reduce((a, c) => a + c.charCodeAt(0), 0)) % ENG_QUOTES.length;
   const engQuote = ENG_QUOTES[quoteIdx]!;
 
-  // Searchable documents for time logging (only assigned to selected collaborator)
+  // Searchable documents for time logging (assigned first; searching matches any open task)
   const searchableDocs = useMemo(() => {
     const q = docSearch.toLowerCase().trim();
-    const base = tasks.filter((t) => !t.completedAt && t.assignees.includes(me));
-    if (!q) return base;
-    return base.filter((t) =>
+    const assigned = tasks.filter((t) => !t.completedAt && t.assignees.includes(me));
+    if (!q) return assigned;
+    const pool = tasks.filter((t) => !t.completedAt);
+    return pool.filter((t) =>
       `${t.title} ${t.projectCode} ${t.docType} ${t.sandechCode ?? ""} ${t.clientCode ?? ""}`.toLowerCase().includes(q),
     );
   }, [tasks, docSearch, me]);
+
+  const freeSuggestions = useMemo(
+    () => buildFreeActivitySuggestions(timeLogs, allTasks, projects),
+    [timeLogs, allTasks, projects],
+  );
 
   const activeDocId = isCorpId(selectedTaskId) || (selectedTaskId && searchableDocs.some((t) => t.id === selectedTaskId))
     ? selectedTaskId
     : searchableDocs[0]?.id ?? CORPORATIVO_TASK_ID;
 
-  const parseHoursValue = (raw: string) => {
-    const cleaned = raw.trim().replace(",", ".");
-    if (!cleaned) return Number.NaN;
-    return Number(cleaned);
-  };
+  const parseHoursValue = parseDecimalHours;
 
-  const handleAddLog = () => {
-    if (!activeDocId) { toast.error("Selecione um documento"); return; }
-    if (isCorpId(activeDocId) && !logNotes.trim()) {
-      toast.error("Descreva a atividade corporativa (ex.: Reunião semanal)");
-      return;
-    }
-    const h = parseHoursValue(hoursInput);
-    if (!workDate) { toast.error("Informe a data"); return; }
-    if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1,5)"); return; }
-    const rounded = fmtHours(h);
-    addTimeLog({ taskId: activeDocId, personId: me, workDate, hours: rounded, notes: logNotes.trim() || undefined });
-    // Ajusta weekOffset se o usuário lançou para outra semana para que apareça imediatamente na lista
-    const [yy, mm, dd] = workDate.split("-").map(Number);
+  const syncWeekToDate = (isoDate: string) => {
+    const [yy, mm, dd] = isoDate.split("-").map(Number);
     if (yy && mm && dd) {
       const targetWeekStart = startOfWeek(new Date(yy, mm - 1, dd), { weekStartsOn: 1 });
       const curBase = startOfWeek(new Date(), { weekStartsOn: 1 });
       const diffWeeks = Math.round((targetWeekStart.getTime() - curBase.getTime()) / (7 * 86400000));
       if (diffWeeks !== weekOffset) setWeekOffset(diffWeeks);
     }
+  };
+
+  const handleAddLog = () => {
+    const h = parseHoursValue(hoursInput);
+    if (!workDate) { toast.error("Informe a data"); return; }
+    if (!Number.isFinite(h) || h <= 0 || h > 24) { toast.error("Informe uma quantidade válida de horas (ex: 1,5)"); return; }
+    const rounded = fmtHours(h);
+
+    if (logMode === "livre") {
+      if (!freeTitle.trim()) {
+        toast.error("Informe o nome da atividade (ex.: Reunião MC-SP)");
+        return;
+      }
+      if (!freeType.trim()) {
+        toast.error("Informe o tipo/categoria (ex.: Corporativo, Coordenação, Reunião)");
+        return;
+      }
+      addTimeLog({
+        taskId: LIVRE_TASK_ID,
+        personId: me,
+        workDate,
+        hours: rounded,
+        notes: logNotes.trim() || undefined,
+        customTitle: freeTitle.trim(),
+        entryType: freeType.trim(),
+        projectLabel: freeProject.trim() || undefined,
+      });
+      syncWeekToDate(workDate);
+      setFreeTitle("");
+      setFreeProject("");
+      setLogNotes("");
+      toast.success(`${String(rounded).replace(".", ",")}h registradas!`);
+      return;
+    }
+
+    if (!activeDocId) { toast.error("Selecione um documento"); return; }
+    if (isCorpId(activeDocId) && !logNotes.trim()) {
+      toast.error("Descreva a atividade corporativa (ex.: Reunião semanal)");
+      return;
+    }
+    addTimeLog({
+      taskId: activeDocId,
+      personId: me,
+      workDate,
+      hours: rounded,
+      notes: logNotes.trim() || undefined,
+      ...(isCorpId(activeDocId) ? { customTitle: logNotes.trim(), entryType: "Corporativo" } : {}),
+    });
+    syncWeekToDate(workDate);
     setLogNotes("");
     toast.success(`${String(rounded).replace(".", ",")}h registradas!`);
   };
@@ -350,44 +404,12 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     return myTimeLogs.filter((l) => l.workDate >= from && l.workDate <= to);
   }, [myTimeLogs, weekDays]);
 
-  const weeklyByDoc = useMemo(() => {
-    const map = new Map<string, {
-      taskId: string;
-      corpLabel?: string | undefined;
-      task: Task | undefined;
-      fallbackTitle?: string | undefined;
-      fallbackCode?: string | undefined;
-      byDay: Record<string, number>;
-      logsByDay: Record<string, TimeLog[]>;
-      allLogs: TimeLog[];
-      total: number;
-    }>();
-    for (const log of weekLogs) {
-      const corp = isCorpId(log.taskId);
-      const corpLabel = corp ? (log.notes?.trim() || "Atividade corporativa") : undefined;
-      const key = corp ? `${CORPORATIVO_TASK_ID}::${corpLabel}` : log.taskId;
-      const refTask = corp ? undefined : allTasks.find((t) => t.id === log.taskId);
-      const entry = map.get(key) ?? {
-        taskId: log.taskId,
-        corpLabel,
-        task: refTask,
-        fallbackTitle: log.taskTitle,
-        fallbackCode: log.sandechCode || log.projectCode,
-        byDay: {} as Record<string, number>,
-        logsByDay: {} as Record<string, TimeLog[]>,
-        allLogs: [] as TimeLog[],
-        total: 0,
-      };
-      entry.byDay[log.workDate] = fmtHours((entry.byDay[log.workDate] ?? 0) + log.hours);
-      entry.logsByDay[log.workDate] = [...(entry.logsByDay[log.workDate] ?? []), log];
-      entry.allLogs.push(log);
-      entry.total = fmtHours(entry.total + log.hours);
-      map.set(key, entry);
-    }
-    return [...map.entries()].map(([rowKey, v]) => ({ rowKey, ...v })).sort((a, b) => b.total - a.total);
-  }, [weekLogs, allTasks]);
-
-  const weekTotalHours = useMemo(() => Math.round(weeklyByDoc.reduce((acc, r) => acc + r.total, 0) * 100) / 100, [weeklyByDoc]);
+  const weeklySummary = useMemo(
+    () => buildWeeklyTimeSummary(weekLogs, allTasks, weekDays.map((d) => d.key)),
+    [weekLogs, allTasks, weekDays],
+  );
+  const weeklyByDoc = weeklySummary.rows;
+  const weekTotalHours = weeklySummary.grandTotal;
 
   const copyWeeklySummary = () => {
     if (weeklyByDoc.length === 0) { toast.error("Nenhum apontamento nesta semana"); return; }
@@ -395,14 +417,10 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
     const header = `Resumo Semanal (${weekDays[0]!.dayNum} a ${weekDays[6]!.dayNum}) — ${person?.name ?? "Colaborador"}`;
     const sep = "----------------------------------------";
     const lines = weeklyByDoc.map((r) => {
-      const corp = isCorpId(r.taskId);
-      const project = corp ? "CORPORATIVO" : (r.task?.projectCode ?? r.fallbackCode ?? "—");
-      const docTitle = r.task?.title ?? r.fallbackTitle;
-      const docCode = r.task?.sandechCode ?? r.fallbackCode;
-      const doc = corp
-        ? (r.corpLabel ?? "Atividade corporativa")
-        : (docTitle ? `${docCode ? `${docCode} - ` : ""}${docTitle}` : `Documento (${r.taskId})`);
-      return `• ${project} | ${doc}: ${fmtH(r.total)}`;
+      const proj = r.subtitle || "—";
+      const docCode = r.task?.sandechCode;
+      const doc = docCode ? `${docCode} - ${r.docName}` : r.docName;
+      return `• ${proj} | ${doc}: ${fmtH(r.total)}`;
     });
     const footer = `Total Geral da Semana: ${fmtH(weekTotalHours)}`;
     void copyPath([header, sep, ...lines, sep, footer].join("\n"), "Resumo da semana copiado!");
@@ -915,6 +933,11 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                       })}
                     </div>
                   )}
+                  {isQualityRework(t) && (
+                    <span className="inline-flex w-fit items-center gap-1 rounded-md border border-status-rework/50 bg-status-rework/15 px-2 py-0.5 text-[11px] font-semibold text-status-rework">
+                      <ShieldAlert className="h-3 w-3" />Retrabalho Qualidade
+                    </span>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                     <StatusSelect task={t} />
                     <PriorityBadge priority={t.priority} task={t} />
@@ -956,6 +979,18 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                         }}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />Concluir
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className={cn("h-7 w-7", isQualityRework(t) && "bg-status-rework/15 text-status-rework")}
+                        title={isQualityRework(t) ? "Remover Retrabalho Qualidade" : "Marcar Retrabalho Qualidade"}
+                        aria-label="Retrabalho Qualidade"
+                        aria-pressed={isQualityRework(t)}
+                        onClick={() => toggleQualityRework(t.id)}
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         type="button"
@@ -1043,32 +1078,120 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
       {/* Apontamento Diário de Horas + Resumo Semanal */}
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card lg:col-span-2">
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-primary" />
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Apontamento Diário de Horas</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-primary" />
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Apontamento Diário de Horas</h3>
+            </div>
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setLogMode("card")}
+                className={cn("rounded-md px-2.5 py-1 font-medium transition", logMode === "card" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+              >
+                Card do Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setLogMode("livre")}
+                className={cn("rounded-md px-2.5 py-1 font-medium transition", logMode === "livre" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+              >
+                + Apontamento livre
+              </button>
+            </div>
           </div>
           <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label>Buscar documento (código ou nome)</Label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input className="pl-8 text-sm" placeholder="Filtrar por código SANDECH, projeto ou título..." value={docSearch} onChange={(e) => setDocSearch(e.target.value)} />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Documento</Label>
-              <Select value={activeDocId} onValueChange={setSelectedTaskId}>
-                <SelectTrigger><SelectValue placeholder="Selecione um documento" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={CORPORATIVO_TASK_ID}>CORPORATIVO — Reunião / Atividade interna / Outros</SelectItem>
-                  {searchableDocs.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.sandechCode ? `${t.sandechCode} · ` : `${t.projectCode} [${t.docType}] · `}{t.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {logMode === "card" ? (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Buscar documento (código ou nome)</Label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input className="pl-8 text-sm" placeholder="Filtrar por código SANDECH, projeto ou título..." value={docSearch} onChange={(e) => setDocSearch(e.target.value)} />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Documento</Label>
+                  <Select value={activeDocId} onValueChange={setSelectedTaskId}>
+                    <SelectTrigger><SelectValue placeholder="Selecione um documento" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={CORPORATIVO_TASK_ID}>CORPORATIVO — Reunião / Atividade interna / Outros</SelectItem>
+                      {searchableDocs.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.sandechCode ? `${t.sandechCode} · ` : `${t.projectCode} [${t.docType}] · `}{t.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Nome da atividade *</Label>
+                  <Input
+                    list="free-activity-names"
+                    placeholder="Ex.: Reunião MC-SP, Organizar Intime, Apoio TI..."
+                    value={freeTitle}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFreeTitle(val);
+                      const match = freeSuggestions.find((s) => s.label.toLowerCase() === val.trim().toLowerCase());
+                      if (match) {
+                        setFreeType(match.entryType);
+                        if (match.projectLabel) setFreeProject(match.projectLabel);
+                      }
+                    }}
+                    maxLength={140}
+                  />
+                  <datalist id="free-activity-names">
+                    {freeSuggestions.map((s, idx) => (
+                      <option key={`${s.label}-${idx}`} value={s.label}>{s.projectLabel ? `${s.entryType} · ${s.projectLabel}` : s.entryType}</option>
+                    ))}
+                  </datalist>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Tipo / Categoria *</Label>
+                    <Input
+                      list="free-activity-types"
+                      placeholder="Ex.: Corporativo, Coordenação..."
+                      value={freeType}
+                      onChange={(e) => setFreeType(e.target.value)}
+                      maxLength={60}
+                    />
+                    <datalist id="free-activity-types">
+                      {FREE_ENTRY_TYPE_SUGGESTIONS.map((t) => <option key={t} value={t} />)}
+                    </datalist>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {FREE_ENTRY_TYPE_SUGGESTIONS.slice(0, 4).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setFreeType(t)}
+                          className={cn("rounded border px-1.5 py-0.5 text-[10px] transition", freeType === t ? "border-primary bg-primary/10 font-semibold text-primary" : "border-border text-muted-foreground hover:bg-muted")}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Projeto / Contexto (opcional)</Label>
+                    <Input
+                      list="free-activity-projects"
+                      placeholder="Ex.: GM-76695, SANDECH..."
+                      value={freeProject}
+                      onChange={(e) => setFreeProject(e.target.value)}
+                      maxLength={80}
+                    />
+                    <datalist id="free-activity-projects">
+                      {projects.map((p) => <option key={p.code} value={p.name ? `${p.code} ${p.name}` : p.code} />)}
+                    </datalist>
+                  </div>
+                </div>
+              </>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Data</Label>
@@ -1092,9 +1215,9 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>{isCorpId(activeDocId) ? "Descrição da atividade corporativa (obrigatório)" : "Observação (opcional)"}</Label>
+              <Label>{logMode === "card" && isCorpId(activeDocId) ? "Descrição da atividade corporativa (obrigatório)" : "Observação (opcional)"}</Label>
               <Input
-                placeholder={isCorpId(activeDocId) ? "Ex.: Reunião semanal, treinamento, alinhamento..." : "Ex.: elaboração da folha de dados"}
+                placeholder={logMode === "livre" || isCorpId(activeDocId) ? "Detalhes adicionais (opcional)..." : "Ex.: elaboração da folha de dados"}
                 value={logNotes}
                 onChange={(e) => setLogNotes(e.target.value)}
                 maxLength={200}
@@ -1120,7 +1243,7 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                   const isEditing = editingLogId === l.id;
                   const resolvedTitle = t?.title ?? l.taskTitle;
                   const titleLabel = isCorp
-                    ? `CORPORATIVO${l.notes ? ` · ${l.notes}` : ""}`
+                    ? `${l.customTitle?.trim() || (l.notes?.trim() ? l.notes.trim() : "Corporativo")}${l.entryType ? ` [${l.entryType}]` : ""}${l.projectLabel ? ` · ${l.projectLabel}` : ""}`
                     : (resolvedTitle ? `${resolvedTitle}${t?.deletedAt ? " (excluído)" : ""}` : `Documento (${l.taskId})`);
                   return (
                     <div key={l.id} className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
@@ -1250,20 +1373,44 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               </thead>
               <tbody className="divide-y divide-border">
                 {weeklyByDoc.map((row) => (
-                  <tr key={row.rowKey}>
+                  <tr key={row.key}>
                     <td className="max-w-[220px] py-2.5 pr-3">
                       <p className="truncate font-medium text-foreground">
-                        {isCorpId(row.taskId)
-                          ? (row.corpLabel ?? "Atividade corporativa")
-                          : ((row.task?.title ?? row.fallbackTitle ?? `Documento (${row.taskId})`) + (row.task?.deletedAt ? " (excluído)" : ""))}
+                        {row.docName}{!row.isFree && row.task?.deletedAt ? " (excluído)" : ""}
                       </p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">{isCorpId(row.taskId) ? "CORPORATIVO" : (row.task?.sandechCode || row.task?.projectCode || row.fallbackCode || "—")}</p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">
+                        {row.isFree ? row.subtitle : (row.task?.sandechCode || row.task?.projectCode || row.subtitle || "—")}
+                      </p>
                     </td>
                     {weekDays.map((d) => {
                       const val = row.byDay[d.key];
                       const cellLogs = row.logsByDay[d.key] ?? [];
-                      const popKey = `${row.rowKey}::${d.key}`;
+                      const popKey = `${row.key}::${d.key}`;
                       const openCell = cellPopoverKey === popKey;
+                      const openEmpty = emptyCellKey === popKey;
+                      const submitEmptyCell = () => {
+                        const h = parseDecimalHours(emptyCellHours);
+                        if (!Number.isFinite(h) || h <= 0 || h > 24) {
+                          toast.error("Informe uma quantidade válida de horas (ex: 1,5)");
+                          return;
+                        }
+                        addTimeLog({
+                          taskId: row.taskId,
+                          personId: me,
+                          workDate: d.key,
+                          hours: h,
+                          notes: emptyCellNotes.trim() || undefined,
+                          ...(row.isFree ? {
+                            customTitle: row.docName,
+                            entryType: row.entryType || "Atividade livre",
+                            projectLabel: row.projectLabel,
+                          } : {}),
+                        });
+                        toast.success(`${String(h).replace(".", ",")}h registradas em ${d.dayNum}!`);
+                        setEmptyCellKey(null);
+                        setEmptyCellHours("");
+                        setEmptyCellNotes("");
+                      };
                       return (
                         <td key={d.key} className="px-2 py-2.5 text-center tabular-nums">
                           {val ? (
@@ -1433,16 +1580,78 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
                               </PopoverContent>
                             </Popover>
                           ) : (
-                            <span className="text-muted-foreground/50">—</span>
+                            <Popover
+                              open={openEmpty}
+                              onOpenChange={(o) => {
+                                if (o) {
+                                  setEmptyCellKey(popKey);
+                                  setEmptyCellHours("");
+                                  setEmptyCellNotes("");
+                                } else {
+                                  setEmptyCellKey(null);
+                                }
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  title="Clique para adicionar horas neste dia"
+                                  aria-label={`Adicionar horas em ${d.dayNum} para ${row.docName}`}
+                                  className="group/empty inline-flex h-6 w-8 cursor-pointer items-center justify-center rounded text-muted-foreground/50 transition hover:bg-primary/15 hover:text-primary"
+                                >
+                                  <span className="group-hover/empty:hidden">—</span>
+                                  <Plus className="hidden h-3.5 w-3.5 group-hover/empty:inline" />
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent align="center" className="w-64 space-y-2 p-3 text-left text-xs">
+                                <div className="border-b border-border pb-1.5">
+                                  <p className="font-semibold text-foreground">{d.label} ({d.dayNum})</p>
+                                  <p className="truncate text-[11px] text-muted-foreground">{row.docName}</p>
+                                </div>
+                                <div
+                                  className="space-y-2"
+                                  onKeyDown={(ev) => {
+                                    if (ev.key === "Enter") { ev.preventDefault(); submitEmptyCell(); }
+                                    else if (ev.key === "Escape") { ev.preventDefault(); setEmptyCellKey(null); }
+                                  }}
+                                >
+                                  <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder="Horas (ex: 1,5)"
+                                    autoFocus
+                                    value={emptyCellHours}
+                                    onChange={(ev) => setEmptyCellHours(ev.target.value)}
+                                    className="h-8 text-xs"
+                                    aria-label="Horas a adicionar"
+                                  />
+                                  <Input
+                                    placeholder="Observação (opcional)"
+                                    value={emptyCellNotes}
+                                    onChange={(ev) => setEmptyCellNotes(ev.target.value)}
+                                    className="h-7 text-xs"
+                                    maxLength={200}
+                                  />
+                                  <div className="flex justify-end gap-1.5">
+                                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setEmptyCellKey(null)}>
+                                      Cancelar
+                                    </Button>
+                                    <Button type="button" size="sm" className="h-7 px-2.5 text-[11px]" onClick={submitEmptyCell}>
+                                      <Check className="mr-1 h-3 w-3" />Salvar
+                                    </Button>
+                                  </div>
+                                </div>
+                              </PopoverContent>
+                            </Popover>
                           )}
                         </td>
                       );
                     })}
                     <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-foreground">
                       <Popover
-                        open={cellPopoverKey === `${row.rowKey}::TOTAL`}
+                        open={cellPopoverKey === `${row.key}::TOTAL`}
                         onOpenChange={(o) => {
-                          setCellPopoverKey(o ? `${row.rowKey}::TOTAL` : null);
+                          setCellPopoverKey(o ? `${row.key}::TOTAL` : null);
                           setCellEditLogId(null);
                         }}
                       >
@@ -1502,6 +1711,16 @@ export function HomeView({ me, onEdit }: { me: string; onEdit: (t: Task) => void
               )}
             </table>
           </div>
+          {weeklySummary.byTypeTotals.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Por tipo:</span>
+              {weeklySummary.byTypeTotals.map((bt) => (
+                <span key={bt.type} className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                  {bt.type}: <b>{fmtHours(bt.hours)}h</b>
+                </span>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 

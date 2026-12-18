@@ -184,10 +184,12 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             <Row icon={Users} label="Responsáveis">
               <div className="flex flex-wrap items-center gap-2">
                 <AssigneePicker task={task} />
-                {people.length > 0 && (
+                {people.length > 0 ? (
                   <span className="text-xs text-muted-foreground">
                     {people.map((p) => p.name).join(", ")}
                   </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Desalocado / Sem responsável</span>
                 )}
               </div>
             </Row>
@@ -203,7 +205,7 @@ export function TaskViewDialog({ task: initial, onClose, onEdit, initialChatOpen
             <Row icon={Link2} label="GED">{task.gedeUrl ? <span className="flex items-center gap-2"><GedeLink url={task.gedeUrl} /><span className="break-all text-xs text-muted-foreground">{task.gedeUrl}</span></span> : "—"}</Row>
             <Row icon={FolderOpen} label="Caminho">{task.folderPath ? <span className="flex items-center gap-2"><FolderCopy path={task.folderPath} /><code className="break-all text-xs">{task.folderPath}</code></span> : "—"}</Row>
           </div>
-          {((task.qualityRework ?? 0) > 0 || task.status === "Retrabalho" || task.qualityReworkNote?.trim() || (task.subtags ?? []).some((s) => s.toLowerCase() === "retrabalho")) && (
+          {((task.qualityRework ?? 0) > 0 || task.qualityReworkNote?.trim()) && (
             <section className="space-y-1.5 rounded-xl border border-status-rework/40 border-l-4 border-l-status-rework bg-status-rework/10 p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-status-rework">

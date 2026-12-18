@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { toastDeleted } from "./Trash";
-import { Check, Copy, MessageSquare, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
-import { copyPath } from "./Shared";
+import { Check, Copy, MessageSquare, Pencil, Plus, ShieldAlert, Tag, Trash2, X } from "lucide-react";
+import { copyPath, UnassignConfirmDialog, isSoleSelfUnassign } from "./Shared";
 import { ChecklistEditor } from "./Checklist";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PRIORITIES, docLabel, getPersonColor, getSubtagColor, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
+import { PRIORITIES, currentActorId, docLabel, getPersonColor, getSubtagColor, initials, isNetPath, useTasks, type Status, type Task } from "@/lib/tasks";
 import { useTaskCommentCounts } from "@/lib/taskChat";
 import { TaskChatPanel } from "./TaskChatPanel";
 import { cn } from "@/lib/utils";
@@ -80,6 +80,8 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
   const [editProjCode, setEditProjCode] = useState("");
   const [editProjName, setEditProjName] = useState("");
   const [newSubtag, setNewSubtag] = useState("");
+  const [unassignConfirmOpen, setUnassignConfirmOpen] = useState(false);
+  const [unassignConfirmed, setUnassignConfirmed] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -90,7 +92,7 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
       f.projectCode = proj;
       if (filters.phase !== "all") f.phaseId = filters.phase;
     }
-    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag(""); setConfirmDiscardOpen(false);
+    setForm(f); setCompanyId(cid); setNewCompany(""); setNewCode(""); setNewName(""); setNewPhaseName(""); setRenamingPhase(false); setEditingPhaseName(""); setCustomType(""); setCustomTypeName(""); setNewSubtag(""); setConfirmDiscardOpen(false); setUnassignConfirmOpen(false); setUnassignConfirmed(false);
     setChatOpen(Boolean(initialChatOpen && f.id));
     setMobileTab(initialChatOpen && f.id ? "chat" : "details");
     setInitialSnapshot(JSON.stringify({ f, cid }));
@@ -154,10 +156,12 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
     const r = schema.safeParse({ ...form, docType });
     if (!r.success) { toast.error(r.error.issues[0]?.message ?? "Dados inválidos"); return; }
     if (isNewType) addDocType(docType, customTypeName);
-    const hasRework =
-      (form.qualityRework ?? 0) > 0 ||
-      form.status === "Retrabalho" ||
-      (form.subtags ?? []).some((s) => s.toLowerCase() === "retrabalho");
+    const actorId = currentActorId();
+    if (!unassignConfirmed && task && isSoleSelfUnassign(task.assignees, r.data.assignees, actorId)) {
+      setUnassignConfirmOpen(true);
+      return;
+    }
+    const hasRework = (form.qualityRework ?? 0) > 0;
     const qualityReworkAt = hasRework ? (form.qualityReworkAt || new Date().toISOString().slice(0, 10)) : undefined;
     upsertTask({
       ...form,
@@ -583,21 +587,68 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
               <div className="sm:col-span-2 space-y-1.5"><Label>Link GED</Label><Input placeholder="https://... ou \\servidor\..." value={form.gedeUrl} onChange={(e) => set("gedeUrl", e.target.value)} /></div>
               <div className="sm:col-span-2 space-y-1.5"><Label>Caminho da pasta (rede)</Label><div className="flex gap-2"><Input className="font-mono text-xs" placeholder="\\servidor\projetos\..." value={form.folderPath ?? ""} onChange={(e) => set("folderPath", e.target.value)} /><Button type="button" variant="outline" size="icon" aria-label="Copiar caminho" disabled={!(form.folderPath || (isNetPath(form.gedeUrl) && form.gedeUrl))} onClick={() => copyPath(form.folderPath || form.gedeUrl)}><Copy className="h-4 w-4" /></Button></div></div>
               <div className="sm:col-span-2 space-y-1.5">
-                <Label>Colaboradores</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Colaboradores</Label>
+                  {form.assignees.length === 0 && (
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Desalocado / Sem responsável
+                    </span>
+                  )}
+                </div>
                 <div className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
                   {people.map((p) => (
                     <label key={p.id} className="flex cursor-pointer items-center gap-2 text-sm">
-                      <Checkbox checked={form.assignees.includes(p.id)} onCheckedChange={(c) => set("assignees", c ? [...form.assignees, p.id] : form.assignees.filter((x) => x !== p.id))} />
+                      <Checkbox
+                        checked={form.assignees.includes(p.id)}
+                        onCheckedChange={(c) => {
+                          const next = c ? [...form.assignees, p.id] : form.assignees.filter((x) => x !== p.id);
+                          if (!c && isSoleSelfUnassign(form.assignees, next, currentActorId())) {
+                            setUnassignConfirmOpen(true);
+                            return;
+                          }
+                          setUnassignConfirmed(false);
+                          set("assignees", next);
+                        }}
+                      />
                       <span style={{ backgroundColor: getPersonColor(p, people) }} className="grid h-6 w-6 place-items-center rounded-full text-[10px] font-semibold text-white">{initials(p.name)}</span>
                       <span className="min-w-0 truncate">{p.name}</span>
                     </label>
                   ))}
                 </div>
               </div>
-              <div className="sm:col-span-2 grid gap-3 rounded-md border border-status-rework/40 bg-status-rework/5 p-3 sm:grid-cols-[160px_150px_1fr]">
-                <div className="space-y-1.5"><Label>Retrabalho Qualidade</Label><Input type="number" min={0} max={99} value={form.qualityRework ?? 0} onChange={(e) => { const v = Math.max(0, Math.min(99, Number(e.target.value) || 0)); set("qualityRework", v); if (v > 0 && !form.qualityReworkAt) set("qualityReworkAt", new Date().toISOString().slice(0, 10)); }} /></div>
-                <div className="space-y-1.5"><Label>Data do Retrabalho</Label><Input type="date" value={form.qualityReworkAt ?? ""} onChange={(e) => set("qualityReworkAt", e.target.value || undefined)} /></div>
-                <div className="space-y-1.5"><Label>Motivo anotado</Label><Input value={form.qualityReworkNote ?? ""} onChange={(e) => set("qualityReworkNote", e.target.value)} maxLength={300} placeholder="Ex.: inconsistência de tag, norma não atendida" /></div>
+              <div className="sm:col-span-2 space-y-3 rounded-md border border-status-rework/50 bg-status-rework/10 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={(form.qualityRework ?? 0) > 0}
+                    onClick={() => {
+                      const active = (form.qualityRework ?? 0) > 0;
+                      if (active) {
+                        setForm((f) => ({ ...f, qualityRework: 0, qualityReworkAt: undefined }));
+                      } else {
+                        setForm((f) => ({ ...f, qualityRework: 1, qualityReworkAt: f.qualityReworkAt || new Date().toISOString().slice(0, 10) }));
+                      }
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold transition",
+                      (form.qualityRework ?? 0) > 0
+                        ? "border-status-rework bg-status-rework text-white shadow-xs"
+                        : "border-status-rework/40 bg-background text-status-rework hover:bg-status-rework/10",
+                    )}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <span>Retrabalho Qualidade: {(form.qualityRework ?? 0) > 0 ? "Ativo" : "Inativo"}</span>
+                  </button>
+                  <span className="text-[11px] text-muted-foreground">Independente da subtag &quot;Retrabalho&quot; · Contabiliza no Índice de Retrabalho</span>
+                </div>
+                {(form.qualityRework ?? 0) > 0 && (
+                  <div className="grid gap-3 sm:grid-cols-[120px_150px_1fr]">
+                    <div className="space-y-1.5"><Label>Qtd. Ocorrências</Label><Input type="number" min={1} max={99} value={form.qualityRework ?? 1} onChange={(e) => { const v = Math.max(0, Math.min(99, Number(e.target.value) || 0)); set("qualityRework", v); if (v > 0 && !form.qualityReworkAt) set("qualityReworkAt", new Date().toISOString().slice(0, 10)); }} /></div>
+                    <div className="space-y-1.5"><Label>Data do Retrabalho</Label><Input type="date" value={form.qualityReworkAt ?? ""} onChange={(e) => set("qualityReworkAt", e.target.value || undefined)} /></div>
+                    <div className="space-y-1.5"><Label>Motivo do Retrabalho Qualidade</Label><Input value={form.qualityReworkNote ?? ""} onChange={(e) => set("qualityReworkNote", e.target.value)} maxLength={300} placeholder="Ex.: inconsistência de tag, norma não atendida" /></div>
+                  </div>
+                )}
               </div>
               <div className="sm:col-span-2 space-y-2">
                 <Label className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" />Subtags (ex.: HOLD)</Label>
@@ -732,6 +783,16 @@ export function TaskDialog({ open, onOpenChange, task, defaultStatus, initialCha
           </div>
         )}
       </DialogContent>
+      <UnassignConfirmDialog
+        open={unassignConfirmOpen}
+        onOpenChange={setUnassignConfirmOpen}
+        onConfirm={() => {
+          setUnassignConfirmed(true);
+          set("assignees", []);
+          setUnassignConfirmOpen(false);
+          toast.info("Você saiu do card — ele será movido para Desalocados ao salvar.");
+        }}
+      />
     </Dialog>
   );
 }

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TasksProvider, useTasks } from "@/lib/tasks";
+import { TasksProvider, useTasks, type TimeLog } from "@/lib/tasks";
 
 const { loadCloudState, saveCloudState } = vi.hoisted(() => ({
   loadCloudState: vi.fn(),
@@ -118,5 +118,51 @@ describe("Time tracking & orphan timer recovery", () => {
     const autoLogsAfterManual = result.current.timeLogs.filter((l) => l.notes?.includes("recuperado ao reabrir"));
     expect(autoLogsAfterManual).toHaveLength(1);
     expect(result.current.timeLogs.find((l) => l.notes === "Coordenação")?.hours).toBe(4.5);
+  });
+
+  it("credits timer hours strictly to the active collaborator who started it even on another person's card", async () => {
+    loadCloudState.mockResolvedValue({
+      data: {
+        tasks: [
+          {
+            id: "t-other",
+            title: "Documento do Colega",
+            projectCode: "PRJ-9",
+            docType: "MD",
+            gedeUrl: "",
+            assignees: ["p2"],
+            dueDate: "2026-12-20",
+            status: "Elaboração",
+            priority: "Média",
+            notes: "",
+          },
+        ],
+        timeLogs: [],
+        activeTimers: {},
+      },
+      error: null,
+    });
+
+    sessionStorage.setItem("projecthub-me-v1", "p1");
+    const { result } = renderHook(() => useTasks(), { wrapper: TasksProvider });
+    await waitFor(() => expect(loadCloudState).toHaveBeenCalled());
+
+    act(() => {
+      result.current.startTimer("t-other");
+    });
+
+    expect(result.current.activeTimer?.personId).toBe("p1");
+    expect(result.current.activeTimer?.taskId).toBe("t-other");
+
+    // Card assignee must stay p2; logged hours must credit p1
+    let logged: TimeLog | null = null;
+    act(() => {
+      logged = result.current.stopTimer();
+    });
+
+    const saved = logged as TimeLog | null;
+    expect(saved?.personId).toBe("p1");
+    expect(saved?.taskId).toBe("t-other");
+    expect(result.current.tasks.find((t) => t.id === "t-other")?.assignees).toEqual(["p2"]);
   });
 });

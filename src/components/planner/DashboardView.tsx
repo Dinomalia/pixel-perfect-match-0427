@@ -6,15 +6,10 @@ import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { daysUntil, fmtDate, getStageColor, isOverdue, revOf, useTasks, type Task } from "@/lib/tasks";
+import { daysUntil, fmtDate, getStageColor, isOverdue, isQualityRework, revOf, useTasks, type Task } from "@/lib/tasks";
 import { TaskViewDialog } from "./TaskViewDialog";
 
-const hasQualityRework = (t: Task) =>
-  Boolean(
-    (t.qualityRework && t.qualityRework > 0) ||
-      t.status === "Retrabalho" ||
-      t.subtags?.some((s) => s.toLowerCase() === "retrabalho"),
-  );
+const hasQualityRework = isQualityRework;
 
 function docMonthKey(t: Task): string {
   const raw = (t.qualityReworkAt || t.dueDate || t.completedAt || t.startDate || "").slice(0, 7);
@@ -182,7 +177,7 @@ export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
         <Kpi
           label="Atrasados"
           value={overdueDocs.length}
-          sub={reworkDocs.length > 0 ? `${reworkDocs.length} em retrabalho` : "Sem retrabalhos"}
+          sub={reworkDocs.length > 0 ? `${reworkDocs.length} em retrabalho qualidade` : "Sem retrabalho qualidade"}
           icon={AlertTriangle}
           alert={overdueDocs.length > 0}
         />
@@ -348,9 +343,10 @@ export function DashboardView({ onEdit }: { onEdit?: (t: Task) => void }) {
                 <p className="text-xs font-medium text-orange-700 dark:text-orange-300">Total de Ocorrências</p>
                 <p className="mt-1 text-2xl font-bold text-orange-700 dark:text-orange-300">{totalReworkOccurrences}</p>
               </div>
-              <div className="rounded-lg border border-border bg-muted/30 p-3.5">
+              <div className="rounded-lg border border-border bg-muted/30 p-3.5" title="Considera apenas cards marcados como Retrabalho Qualidade">
                 <p className="text-xs font-medium text-muted-foreground">Índice de Retrabalho (%)</p>
                 <p className="mt-1 text-2xl font-bold text-foreground">{reworkPct}%</p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">Considera apenas cards marcados como Retrabalho Qualidade</p>
               </div>
             </div>
 

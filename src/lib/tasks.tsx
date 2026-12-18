@@ -171,6 +171,9 @@ export type TimeLog = {
   taskTitle?: string | undefined;
   projectCode?: string | undefined;
   sandechCode?: string | undefined;
+  entryType?: string | undefined;
+  customTitle?: string | undefined;
+  projectLabel?: string | undefined;
 };
 export type StageEvent = {
   id: string;
@@ -535,7 +538,7 @@ const SEED_TASKS: Task[] = SEED_TASKS_BASE.map((x) => {
   return x;
 });
 
-type Filters = { search: string; company: string; project: string; phase: string; person: string; docType: string; qualityOnly?: boolean };
+type Filters = { search: string; company: string; project: string; phase: string; person: string; docType: string; qualityOnly?: boolean; reworkOnly?: boolean };
 
 type Ctx = {
   tasks: Task[];
@@ -602,9 +605,9 @@ type Ctx = {
   markMentionNotificationReadCloud: (notificationId: string) => void;
   markAllMentionNotificationsReadCloud: (recipientId: string) => void;
   addTimeLog: (log: Omit<TimeLog, "id">) => TimeLog;
-  updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes">>) => void;
+  updateTimeLog: (id: string, patch: Partial<Pick<TimeLog, "hours" | "workDate" | "notes" | "entryType" | "customTitle" | "projectLabel">>) => void;
   deleteTimeLog: (id: string) => void;
-  activeTimer: { taskId: string; startedAt: number } | null;
+  activeTimer: { taskId: string; startedAt: number; personId?: string | undefined } | null;
   startTimer: (taskId: string) => void;
   stopTimer: (personId?: string) => TimeLog | null;
   cancelTimer: () => void;
@@ -623,7 +626,7 @@ const TIMER_STORAGE_KEY = "projecthub-timer-v1";
 const OPEN_TABS_KEY = "projecthub-open-tabs-v1";
 const ME_STORAGE_KEY = "projecthub-me-v1";
 
-function currentActorId(): string {
+export function currentActorId(): string {
   if (typeof window === "undefined") return "default";
   try {
     return sessionStorage.getItem(ME_STORAGE_KEY) || localStorage.getItem(ME_STORAGE_KEY) || "default";
@@ -638,7 +641,10 @@ function readLocalTimer(): ActiveTimerState | null {
     const raw = localStorage.getItem(TIMER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveTimerState;
-    return parsed?.taskId && typeof parsed.startedAt === "number" ? parsed : null;
+    if (!parsed?.taskId || typeof parsed.startedAt !== "number") return null;
+    const actor = currentActorId();
+    if (parsed.personId && actor !== "default" && parsed.personId !== actor) return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -1181,7 +1187,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (filters.phase !== "all" && t.phaseId !== filters.phase) return false;
       if (filters.person !== "all" && !t.assignees.includes(filters.person)) return false;
       if (filters.docType !== "all" && t.docType !== filters.docType) return false;
-      if (filters.qualityOnly && !(t.qualityRework ?? 0)) return false;
+      if (filters.qualityOnly && !isQualityRework(t)) return false;
+      if (filters.reworkOnly && !(t.status === "Retrabalho" || t.subtags?.some((s) => s.trim().toLowerCase() === "retrabalho"))) return false;
       if (!q) return true;
       const comp = companies.find((c) => c.id === proj?.companyId)?.name ?? "";
       const names = t.assignees.map((a) => personById(a)?.name ?? "").join(" ");
@@ -1738,7 +1745,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const d = new Date();
       const workDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const refTask = allTasks.find((t) => t.id === activeTimer.taskId);
-      const resolvedPerson = personId || activeTimer.personId || undefined;
+      const actor = currentActorId();
+      const resolvedPerson = (personId && personId !== "default" ? personId : undefined) ?? (actor !== "default" ? actor : activeTimer.personId);
       const created: TimeLog = {
         id: `tl${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         taskId: activeTimer.taskId,
@@ -1829,6 +1837,9 @@ export const isOverdue = (t: { dueDate: string; status: Status; completedAt?: st
 export const isTaskHold = (t: { status: Status; subtags?: string[] | undefined }) =>
   t.status.trim().toLowerCase() === "hold" ||
   (t.subtags ?? []).some((s) => s.trim().toUpperCase() === "HOLD");
+
+export const isQualityRework = (t: { qualityRework?: number | undefined }) =>
+  Boolean(t.qualityRework && t.qualityRework > 0);
 
 export function formatProjectLine(code?: string | null, name?: string | null): string {
   const c = (code ?? "").trim();

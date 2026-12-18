@@ -668,11 +668,12 @@ function App({ onLogout }: { onLogout?: () => void }) {
               <SelectContent><SelectItem value="all">Todos os Colaboradores</SelectItem>{people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
             </Select>
             <Button variant={filters.qualityOnly ? "default" : "outline"} onClick={() => setFilters({ qualityOnly: !filters.qualityOnly })}><ShieldAlert className="h-4 w-4" />Retrabalho Qualidade</Button>
+            <Button variant={filters.reworkOnly ? "default" : "outline"} onClick={() => setFilters({ reworkOnly: !filters.reworkOnly })}>Retrabalho</Button>
             <div className="relative min-w-[200px] flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-9" placeholder="Buscar por título, SANDECH ou cliente..." value={filters.search} onChange={(e) => setFilters({ search: e.target.value })} maxLength={100} />
             </div>
-            <Button variant="outline" onClick={() => setFilters({ company: "all", project: "all", phase: "all", docType: "all", person: "all", qualityOnly: false, search: "" })}><RotateCcw className="h-4 w-4" />Limpar filtros</Button>
+            <Button variant="outline" onClick={() => setFilters({ company: "all", project: "all", phase: "all", docType: "all", person: "all", qualityOnly: false, reworkOnly: false, search: "" })}><RotateCcw className="h-4 w-4" />Limpar filtros</Button>
           </div>
         </div>
       )}

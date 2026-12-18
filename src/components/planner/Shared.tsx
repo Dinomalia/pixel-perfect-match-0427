@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, CalendarDays, ChevronDown, ExternalLink, FolderOpen, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { PRIORITIES, PRIORITY_STYLE, STATUS_STYLE, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
+import { PRIORITIES, PRIORITY_STYLE, STATUS_STYLE, currentActorId, daysUntil, fmtDate, getPersonColor, getStageColor, getStatusStyle, initials, isNetPath, personById, useTasks, type Priority, type Status, type Task } from "@/lib/tasks";
 
 export function StatusBadge({ status }: { status: Status }) {
   const { stages } = useTasks();
@@ -79,15 +80,55 @@ export function Avatars({ ids, size = "sm" }: { ids: string[]; size?: "sm" | "md
   );
 }
 
+export function isSoleSelfUnassign(prevAssignees: string[], nextAssignees: string[], actorId: string): boolean {
+  return (
+    Boolean(actorId && actorId !== "default") &&
+    prevAssignees.length === 1 &&
+    prevAssignees[0] === actorId &&
+    nextAssignees.length === 0
+  );
+}
+
+export function UnassignConfirmDialog({
+  open,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remover sua atribuição do card?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Você é o único responsável por este card. Ao se retirar sem atribuir outra pessoa, o card ficará sem responsável e será movido automaticamente para{" "}
+            <strong>Desalocados</strong>. Deseja continuar?
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>Confirmar e mover para Desalocados</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function AssigneePicker({ task }: { task: Task }) {
   const { people, upsertTask } = useTasks();
   const [query, setQuery] = useState("");
+  const [popOpen, setPopOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const assigned = task.assignees.map((id) => personById(id)).filter((p) => !!p);
   const filteredPeople = query.trim()
     ? people.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
     : people;
   return (
-    <Popover onOpenChange={(o) => { if (!o) setQuery(""); }}>
+    <>
+    <Popover open={popOpen} onOpenChange={(o) => { setPopOpen(o); if (!o) setQuery(""); }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -138,6 +179,10 @@ export function AssigneePicker({ task }: { task: Task }) {
                     const next = c
                       ? [...task.assignees, p.id]
                       : task.assignees.filter((id) => id !== p.id);
+                    if (isSoleSelfUnassign(task.assignees, next, currentActorId())) {
+                      setConfirmOpen(true);
+                      return;
+                    }
                     upsertTask({ ...task, assignees: next });
                   }}
                 />
@@ -151,6 +196,17 @@ export function AssigneePicker({ task }: { task: Task }) {
         </div>
       </PopoverContent>
     </Popover>
+    <UnassignConfirmDialog
+      open={confirmOpen}
+      onOpenChange={setConfirmOpen}
+      onConfirm={() => {
+        upsertTask({ ...task, assignees: [] });
+        setConfirmOpen(false);
+        setPopOpen(false);
+        toast.success("Você saiu do card — ele foi movido para Desalocados.");
+      }}
+    />
+    </>
   );
 }
 
